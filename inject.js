@@ -3005,13 +3005,41 @@ function tiktokFloatPageController() {
     const currentTime = video && Number.isFinite(video.currentTime) ? video.currentTime : 0;
     const duration = video && Number.isFinite(video.duration) ? video.duration : 0;
 
+    const acct = (() => {
+      let handle = '';
+      let avatar = '';
+      try {
+        const u = window.__$UNIVERSAL_DATA$__ || window.__UNIVERSAL_DATA_FOR_REHYDRATION__;
+        const ctx = u && u.__DEFAULT_SCOPE__ && u.__DEFAULT_SCOPE__['webapp.app-context'] && u.__DEFAULT_SCOPE__['webapp.app-context'].user;
+        if (ctx && ctx.uniqueId) {
+          handle = String(ctx.uniqueId).replace(/^@/, '').trim();
+          avatar = String(ctx.avatarThumb || ctx.avatarMedium || '');
+        }
+      } catch {}
+      if (!handle) {
+        const profLink = document.querySelector('[data-e2e="nav-profile"][href*="/@"], a[href*="/@"][data-e2e="profile-icon"]');
+        if (profLink) {
+          const m = (profLink.getAttribute('href') || '').match(/\/@([a-zA-Z0-9._]+)/);
+          if (m) handle = m[1];
+        }
+      }
+      if (!avatar) {
+        const profImg = document.querySelector('[data-e2e="profile-icon"] img, [data-e2e="nav-profile"] img');
+        if (profImg) avatar = profImg.currentSrc || profImg.src || '';
+      }
+      return { handle, avatar };
+    })();
+
     return {
       ok: true,
+      platform: 'tiktok',
       videoId,
       videoUrl: getCurrentVideoUrl(),
       authorHandle,
       authorName,
       avatar,
+      accountHandle: acct.handle,
+      accountAvatar: acct.avatar,
       desc,
       music,
       likesText,

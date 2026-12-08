@@ -1,8 +1,8 @@
 {
-  "name": "tiktok-float",
-  "version": "2.0.0",
-  "description": "Плавающее окно TikTok в стиле iOS поверх всех приложений",
-  "author": "TikTok Float",
+  "name": "social-float",
+  "version": "3.0.0",
+  "description": "Плавающий iOS PiP-плеер для TikTok, Instagram и YouTube с мультиаккаунтом, комментариями и рекомендациями",
+  "author": "Social Float",
   "main": "main.js",
   "private": true,
   "license": "MIT",
@@ -11,8 +11,8 @@
     "build": "electron-builder --win"
   },
   "build": {
-    "appId": "ru.tiktokfloat.desktop",
-    "productName": "TikTok Float",
+    "appId": "ru.socialfloat.desktop",
+    "productName": "Social Float",
     "electronDist": "node_modules/electron/dist",
     "directories": {
       "output": "dist"
@@ -22,10 +22,14 @@
       "preload.js",
       "comments-preload.js",
       "messages-preload.js",
+      "youtube-recs-preload.js",
       "dm-engine-preload.js",
       "dm-engine.js",
+      "youtube-recs-engine.js",
       "webview-preload.js",
       "inject.js",
+      "inject-instagram.js",
+      "inject-youtube.js",
       "renderer.js",
       "index.html",
       "styles.css",
@@ -35,6 +39,9 @@
       "messages.html",
       "messages.css",
       "messages.js",
+      "youtube-recs.html",
+      "youtube-recs.css",
+      "youtube-recs.js",
       "icon.png",
       "icon.ico",
       "package.json"
@@ -59,7 +66,7 @@
       "signAndEditExecutable": true
     },
     "portable": {
-      "artifactName": "TikTok Float.exe"
+      "artifactName": "Social Float.exe"
     }
   },
   "devDependencies": {

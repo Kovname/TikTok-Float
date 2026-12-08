@@ -3,11 +3,12 @@
 const { ipcRenderer, webFrame } = require('electron');
 
 /**
- * Прелоад гостевого <webview> TikTok.
- * Пассивно читает JSON-ответы ленты, комментариев, лайков, репостов и списка контактов,
- * не изменяя запросы/заголовки TikTok, и пересылает события контроллера в хост.
+ * Единый прелоад гостевых <webview> для TikTok, Instagram и YouTube.
+ * Определяет домен и пассивно подключает лёгкий перехватчик JSON-ответов
+ * только для текущей платформы, не модифицируя запросы сайтов.
  */
-const EARLY_NET_TAP = `(() => {
+
+const TIKTOK_NET_TAP = `(() => {
   if (window.__TTF_NET_TAP_V2__) return;
   window.__TTF_NET_TAP__ = true;
   window.__TTF_NET_TAP_V2__ = true;
@@ -86,9 +87,7 @@ const EARLY_NET_TAP = `(() => {
           firstUrl(img.origin_url) ||
           firstUrl(img);
         const full = firstUrl(img.origin_url) || thumb;
-        if (thumb) {
-          images.push({ thumb, full, kind: 'photo' });
-        }
+        if (thumb) images.push({ thumb, full, kind: 'photo' });
       }
     }
 
@@ -143,9 +142,7 @@ const EARLY_NET_TAP = `(() => {
     if (!data || typeof data !== 'object') return;
 
     if (url.includes('/item/digg') || url.includes('/commit/item/digg')) {
-      // ВАЖНО: в TikTok 2026 сервер возвращает data.is_digg === 0 даже при успешной постановке лайка!
-      // Поэтому направление лайка берём ТОЛЬКО из query-параметра type=1/0, иначе доверяем DOM aria-pressed.
-      const isDiggMatch = url.match(/[?&]type=(\d+)/);
+      const isDiggMatch = url.match(/[?&]type=(\\d+)/);
       const inferredDigg = isDiggMatch ? Number(isDiggMatch[1]) : undefined;
       const awemeMatch = url.match(/[?&]aweme_id=([^&]+)/);
       const awemeId = awemeMatch ? decodeURIComponent(awemeMatch[1]) : '';
@@ -166,7 +163,7 @@ const EARLY_NET_TAP = `(() => {
     try { repostPath = new URL(url, location.href).pathname; } catch { repostPath = url.split('?')[0]; }
     if (
       /(?:upvote|repost)/i.test(repostPath) &&
-      (/\/(?:create|delete|remove|cancel|commit|add|del)(?:\/|$)/i.test(repostPath) ||
+      (/\\/(?:create|delete|remove|cancel|commit|add|del)(?:\\/|$)/i.test(repostPath) ||
         /[?&](?:action_type|type)=/i.test(url))
     ) {
       const awemeMatch = url.match(/[?&](?:item_id|aweme_id)=([^&]+)/);
@@ -174,7 +171,7 @@ const EARLY_NET_TAP = `(() => {
         (awemeMatch ? decodeURIComponent(awemeMatch[1]) : '') ||
         String(data.item_id || data.aweme_id || '');
       const isRemove =
-        /delete|remove|cancel|\/del(?:\/|$)/i.test(repostPath) ||
+        /delete|remove|cancel|\\/del(?:\\/|$)/i.test(repostPath) ||
         /[?&](?:action_type=(?:2|0)|type=0)/i.test(url) ||
         data.upvote_status === 0 ||
         data.is_reposted === false;
@@ -472,13 +469,11 @@ const EARLY_NET_TAP = `(() => {
     if (OrigXHR && OrigXHR.prototype && !OrigXHR.prototype.open.__ttfWrapped) {
       const origOpen = OrigXHR.prototype.open;
       const origSend = OrigXHR.prototype.send;
-
       const wrappedOpen = function (method, url) {
         this.__ttfUrl = typeof url === 'string' ? url : '';
         return origOpen.apply(this, arguments);
       };
       wrappedOpen.__ttfWrapped = true;
-
       const wrappedSend = function () {
         const url = this.__ttfUrl || '';
         if (watchUrl(url)) {
@@ -493,7 +488,6 @@ const EARLY_NET_TAP = `(() => {
         return origSend.apply(this, arguments);
       };
       wrappedSend.__ttfWrapped = true;
-
       try {
         OrigXHR.prototype.open = wrappedOpen;
         OrigXHR.prototype.send = wrappedSend;
@@ -508,8 +502,494 @@ const EARLY_NET_TAP = `(() => {
   setTimeout(attachNetHooks, 2400);
 })();`;
 
+const INSTAGRAM_NET_TAP = `(() => {
+  if (window.__SF_IG_TAP__) return;
+  window.__SF_IG_TAP__ = true;
+
+  const store = (window.__SF_IG_STORE__ = window.__SF_IG_STORE__ || {
+    mediaByCode: new Map(),
+    mediaById: new Map(),
+    commentsByMedia: new Map(),
+    repliesByComment: new Map(),
+    viewer: null,
+    lastCommentMediaId: '',
+    listeners: []
+  });
+
+  function emit(kind, payload) {
+    for (const fn of store.listeners) {
+      try { fn(kind, payload); } catch {}
+    }
+  }
+
+  function recordMedia(m) {
+    if (!m || typeof m !== 'object') return;
+    const code = String(m.code || m.shortcode || '').trim();
+    const pk = String(m.pk || m.id || '').split('_')[0].trim();
+    if (!code && !pk) return;
+    const user = m.user || m.owner || {};
+    const caption = m.caption && typeof m.caption === 'object' ? m.caption.text : (typeof m.caption === 'string' ? m.caption : '');
+    const clipsMeta = m.clips_metadata || {};
+    const musicInfo = clipsMeta.music_info && clipsMeta.music_info.music_asset_info;
+    const origSound = clipsMeta.original_sound_info;
+    const music = musicInfo
+      ? [musicInfo.title, musicInfo.display_artist].filter(Boolean).join(' — ')
+      : origSound && origSound.original_audio_title
+        ? String(origSound.original_audio_title)
+        : '';
+
+    const prev = (code && store.mediaByCode.get(code)) || (pk && store.mediaById.get(pk)) || {};
+    const entry = {
+      id: pk || prev.id || code,
+      code: code || prev.code || '',
+      authorHandle: String(user.username || prev.authorHandle || ''),
+      authorName: String(user.full_name || user.username || prev.authorName || ''),
+      avatar: String(user.profile_pic_url || user.hd_profile_pic_url_info && user.hd_profile_pic_url_info.url || prev.avatar || ''),
+      desc: String(caption || prev.desc || ''),
+      music: String(music || prev.music || ''),
+      likes: typeof m.like_count === 'number' ? m.like_count : (prev.likes || 0),
+      comments: typeof m.comment_count === 'number' ? m.comment_count : (prev.comments || 0),
+      liked: typeof m.has_liked === 'boolean' ? m.has_liked : Boolean(prev.liked),
+      saved: typeof m.has_viewer_saved === 'boolean' ? m.has_viewer_saved : Boolean(prev.saved)
+    };
+    if (entry.code) store.mediaByCode.set(entry.code, entry);
+    if (entry.id) store.mediaById.set(entry.id, entry);
+  }
+
+  function normalizeIgComment(c, mediaId) {
+    if (!c || typeof c !== 'object') return null;
+    const cid = String(c.pk || c.id || '');
+    const text = String(c.text || '').trim();
+    const user = c.user || {};
+    if (!text && !cid) return null;
+    return {
+      cid: cid || 'igc_' + Math.random().toString(36).slice(2, 9),
+      awemeId: String(mediaId || c.media_id || ''),
+      text,
+      createTime: Number(c.created_at_utc || c.created_at || 0),
+      diggCount: Number(c.comment_like_count || 0),
+      userDigged: Boolean(c.has_liked_comment),
+      replyCount: Number(c.child_comment_count || 0),
+      isAuthorDigged: Boolean(c.has_liked_by_creator),
+      labelText: c.is_pinned ? 'Закреплён' : '',
+      authorName: String(user.full_name || user.username || 'Пользователь'),
+      authorHandle: String(user.username || ''),
+      avatar: String(user.profile_pic_url || ''),
+      images: [],
+      sticker: null,
+      source: 'api'
+    };
+  }
+
+  function upsertComments(mediaId, rawComments, hasMore, totalCount) {
+    if (!mediaId || !Array.isArray(rawComments) || !rawComments.length) return;
+    const cleanId = String(mediaId).split('_')[0];
+    const parsed = rawComments.map((c) => normalizeIgComment(c, cleanId)).filter(Boolean);
+    if (!parsed.length) return;
+
+    const prev = store.commentsByMedia.get(cleanId) || { items: [], hasMore: false, total: 0, loaded: false };
+    const map = new Map(prev.items.map((x) => [x.cid, x]));
+    for (const item of parsed) {
+      const old = map.get(item.cid);
+      map.set(item.cid, old ? { ...old, ...item } : item);
+    }
+    const next = {
+      items: Array.from(map.values()),
+      hasMore: Boolean(hasMore),
+      total: Math.max(Number(totalCount || 0), prev.total || 0, map.size),
+      loaded: true
+    };
+    store.commentsByMedia.set(cleanId, next);
+    const meta = store.mediaById.get(cleanId);
+    if (meta && meta.code) store.commentsByMedia.set(meta.code, next);
+    store.lastCommentMediaId = cleanId;
+    emit('comments', { mediaId: cleanId });
+  }
+
+  function scanGraphql(url, root) {
+    if (!root || typeof root !== 'object') return;
+    const stack = [root];
+    let steps = 0;
+    let mediaHits = 0;
+    while (stack.length && steps < 4500) {
+      const cur = stack.pop();
+      steps++;
+      if (!cur || typeof cur !== 'object') continue;
+
+      if (cur.viewer && cur.viewer.username) {
+        store.viewer = {
+          handle: String(cur.viewer.username),
+          name: String(cur.viewer.full_name || cur.viewer.username),
+          avatar: String(cur.viewer.profile_pic_url || '')
+        };
+      }
+      if (cur.media && typeof cur.media === 'object' && (cur.media.code || cur.media.pk)) {
+        recordMedia(cur.media);
+        mediaHits++;
+      } else if ((cur.code || cur.shortcode) && (cur.user || cur.owner) && ('like_count' in cur || 'video_versions' in cur || 'caption' in cur)) {
+        recordMedia(cur);
+        mediaHits++;
+      }
+
+      if (Array.isArray(cur.edges) && cur.edges.length > 0) {
+        const firstNode = cur.edges[0] && cur.edges[0].node;
+        if (firstNode && firstNode.pk && typeof firstNode.text === 'string' && firstNode.user) {
+          const mediaId = String(firstNode.media_id || '');
+          const list = cur.edges.map((e) => e && e.node).filter(Boolean);
+          const hasMore = Boolean(cur.page_info && cur.page_info.has_next_page);
+          if (mediaId) upsertComments(mediaId, list, hasMore, list.length);
+        }
+      }
+
+      if (Array.isArray(cur)) {
+        for (let i = cur.length - 1; i >= 0; i--) stack.push(cur[i]);
+      } else {
+        for (const k of Object.keys(cur)) {
+          const v = cur[k];
+          if (v && typeof v === 'object') stack.push(v);
+        }
+      }
+    }
+    if (mediaHits > 0) emit('feed', { count: mediaHits });
+  }
+
+  function handleJson(url, data) {
+    if (!data || typeof data !== 'object') return;
+    const mChild = url.match(/\\/media\\/([^/]+)\\/comments\\/([^/]+)\\/child_comments/);
+    if (mChild) {
+      const parentId = mChild[2];
+      const list = Array.isArray(data.child_comments) ? data.child_comments : [];
+      const parsed = list.map((c) => normalizeIgComment(c, mChild[1])).filter(Boolean);
+      if (parentId && parsed.length) {
+        store.repliesByComment.set(parentId, parsed);
+        emit('replies', { parentId });
+      }
+      return;
+    }
+
+    const mCom = url.match(/\\/media\\/([^/]+)\\/comments\\//);
+    if (mCom && Array.isArray(data.comments)) {
+      upsertComments(mCom[1], data.comments, Boolean(data.has_more_comments || data.next_min_id), data.comment_count);
+      return;
+    }
+
+    if (url.includes('/accounts/current_user') && data.user && data.user.username) {
+      store.viewer = {
+        handle: String(data.user.username),
+        name: String(data.user.full_name || data.user.username),
+        avatar: String(data.user.profile_pic_url || '')
+      };
+      emit('viewer', store.viewer);
+      return;
+    }
+
+    scanGraphql(url, data);
+  }
+
+  function watchUrl(url) {
+    return (
+      url.includes('/graphql') ||
+      url.includes('/api/v1/clips/') ||
+      url.includes('/api/v1/feed/') ||
+      url.includes('/api/v1/media/') ||
+      url.includes('/api/v1/web/') ||
+      url.includes('/api/v1/accounts/')
+    );
+  }
+
+  function attach() {
+    const cf = window.fetch;
+    if (typeof cf === 'function' && !cf.__sfIgWrapped) {
+      const wf = function (...args) {
+        const p = cf.apply(this, args);
+        try {
+          const u = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+          if (watchUrl(u)) {
+            p.then((res) => {
+              if (!res || !res.ok) return;
+              return res.clone().text().then((txt) => {
+                // GraphQL может возвращать NDJSON (несколько JSON-строк подряд)
+                const lines = txt.split('\\n').filter((l) => l.trim().startsWith('{'));
+                for (const line of lines) {
+                  try { handleJson(u, JSON.parse(line)); } catch {}
+                }
+              });
+            }).catch(() => {});
+          }
+        } catch {}
+        return p;
+      };
+      wf.__sfIgWrapped = true;
+      try { window.fetch = wf; } catch {}
+    }
+
+    const X = window.XMLHttpRequest;
+    if (X && X.prototype && !X.prototype.open.__sfIgWrapped) {
+      const oo = X.prototype.open;
+      const os = X.prototype.send;
+      const wo = function (m, u) { this.__sfIgU = String(u || ''); return oo.apply(this, arguments); };
+      wo.__sfIgWrapped = true;
+      const ws = function () {
+        const u = this.__sfIgU || '';
+        if (watchUrl(u)) {
+          this.addEventListener('load', function () {
+            try {
+              if (this.status >= 200 && this.status < 300 && this.responseText) {
+                const lines = this.responseText.split('\\n').filter((l) => l.trim().startsWith('{'));
+                for (const line of lines) {
+                  try { handleJson(u, JSON.parse(line)); } catch {}
+                }
+              }
+            } catch {}
+          });
+        }
+        return os.apply(this, arguments);
+      };
+      ws.__sfIgWrapped = true;
+      try { X.prototype.open = wo; X.prototype.send = ws; } catch {}
+    }
+  }
+
+  attach();
+  document.addEventListener('DOMContentLoaded', attach);
+  setTimeout(attach, 900);
+})();`;
+
+const YOUTUBE_NET_TAP = `(() => {
+  if (window.__SF_YT_TAP__) return;
+  window.__SF_YT_TAP__ = true;
+
+  const store = (window.__SF_YT_STORE__ = window.__SF_YT_STORE__ || {
+    commentsByVideo: new Map(),
+    relatedByVideo: new Map(),
+    listeners: []
+  });
+
+  function emit(kind, payload) {
+    for (const fn of store.listeners) {
+      try { fn(kind, payload); } catch {}
+    }
+  }
+
+  function currentVideoId() {
+    const p = location.pathname || '';
+    const sm = p.match(/\\/shorts\\/([a-zA-Z0-9_-]{11})/);
+    if (sm) return sm[1];
+    const v = new URLSearchParams(location.search).get('v');
+    return v && /^[a-zA-Z0-9_-]{11}$/.test(v) ? v : '';
+  }
+
+  function readRuns(obj) {
+    if (!obj) return '';
+    if (typeof obj === 'string') return obj;
+    if (obj.simpleText) return String(obj.simpleText);
+    if (obj.content) return String(obj.content);
+    if (Array.isArray(obj.runs)) return obj.runs.map((r) => (r && r.text) || '').join('');
+    return '';
+  }
+
+  function parseLikeNum(txt) {
+    const s = String(txt || '').trim().toLowerCase().replace(/\\s+/g, '');
+    if (!s) return 0;
+    const m = s.match(/([\\d.,]+)(тыс|k|млн|m)?/);
+    if (!m) return 0;
+    const n = parseFloat(m[1].replace(',', '.'));
+    if (!Number.isFinite(n)) return 0;
+    if (m[2] === 'тыс' || m[2] === 'k') return Math.round(n * 1000);
+    if (m[2] === 'млн' || m[2] === 'm') return Math.round(n * 1000000);
+    return Math.round(n);
+  }
+
+  function harvestYtPayload(data, fallbackVideoId) {
+    if (!data || typeof data !== 'object') return;
+    const vid = fallbackVideoId || currentVideoId();
+    const comments = [];
+    const related = [];
+    const seenRelated = new Set();
+
+    // 1) Новая схема YouTube 2025/2026: commentEntityPayload в frameworkUpdates
+    const mutations =
+      data.frameworkUpdates &&
+      data.frameworkUpdates.entityBatchUpdate &&
+      Array.isArray(data.frameworkUpdates.entityBatchUpdate.mutations)
+        ? data.frameworkUpdates.entityBatchUpdate.mutations
+        : [];
+    for (const mut of mutations) {
+      const p = mut && mut.payload && mut.payload.commentEntityPayload;
+      if (!p || !p.properties) continue;
+      const cid = String(p.properties.commentId || mut.entityKey || '');
+      const text = String((p.properties.content && p.properties.content.content) || '').trim();
+      if (!cid || !text) continue;
+      const auth = p.author || {};
+      const tb = p.toolbar || {};
+      const handle = String(auth.displayName || '').replace(/^@/, '').trim();
+      comments.push({
+        cid,
+        awemeId: vid,
+        text,
+        timeText: String(p.properties.publishedTime || ''),
+        createTime: 0,
+        diggCount: parseLikeNum(tb.likeCountLiked || tb.likeCountNotliked || tb.likeCountA11y || ''),
+        diggText: String(tb.likeCountNotliked || '').trim(),
+        userDigged: false,
+        replyCount: parseLikeNum(tb.replyCount || ''),
+        isAuthorDigged: Boolean(tb.heartActiveTooltip),
+        labelText: auth.isCreator ? 'Автор' : '',
+        authorName: handle || 'Пользователь',
+        authorHandle: handle,
+        avatar: String(auth.avatarThumbnailUrl || ''),
+        images: [],
+        sticker: null,
+        source: 'api'
+      });
+    }
+
+    // 2) Классические commentRenderer + compactVideoRenderer / lockupViewModel для похожих
+    const stack = [data];
+    let steps = 0;
+    while (stack.length && steps < 5500) {
+      const cur = stack.pop();
+      steps++;
+      if (!cur || typeof cur !== 'object') continue;
+
+      if (cur.commentRenderer && cur.commentRenderer.commentId) {
+        const c = cur.commentRenderer;
+        const cid = String(c.commentId);
+        const text = readRuns(c.contentText).trim();
+        if (text) {
+          const authName = readRuns(c.authorText).replace(/^@/, '').trim();
+          const thumbs = c.authorThumbnail && Array.isArray(c.authorThumbnail.thumbnails) ? c.authorThumbnail.thumbnails : [];
+          const likeTxt = readRuns(c.voteCount);
+          comments.push({
+            cid,
+            awemeId: vid,
+            text,
+            timeText: readRuns(c.publishedTimeText),
+            createTime: 0,
+            diggCount: parseLikeNum(likeTxt),
+            diggText: likeTxt,
+            userDigged: Boolean(c.isLiked),
+            replyCount: Number(c.replyCount || 0),
+            isAuthorDigged: Boolean(c.actionButtons && c.actionButtons.commentActionButtonsRenderer && c.actionButtons.commentActionButtonsRenderer.creatorHeart),
+            labelText: c.authorIsChannelOwner ? 'Автор' : (c.pinnedCommentBadge ? 'Закреплён' : ''),
+            authorName: authName || 'Пользователь',
+            authorHandle: authName,
+            avatar: thumbs.length ? thumbs[thumbs.length - 1].url : '',
+            images: [],
+            sticker: null,
+            source: 'api'
+          });
+        }
+        continue;
+      }
+
+      if (cur.compactVideoRenderer && cur.compactVideoRenderer.videoId) {
+        const r = cur.compactVideoRenderer;
+        const id = String(r.videoId);
+        if (!seenRelated.has(id)) {
+          seenRelated.add(id);
+          const thumbs = r.thumbnail && Array.isArray(r.thumbnail.thumbnails) ? r.thumbnail.thumbnails : [];
+          const views = readRuns(r.shortViewCountText || r.viewCountText);
+          const pub = readRuns(r.publishedTimeText);
+          related.push({
+            id,
+            url: 'https://www.youtube.com/watch?v=' + id,
+            title: readRuns(r.title).slice(0, 140),
+            channel: readRuns(r.shortBylineText || r.longBylineText).slice(0, 64),
+            avatar: '',
+            thumbnail: (thumbs.length && thumbs[thumbs.length - 1].url) || ('https://i.ytimg.com/vi/' + id + '/hqdefault.jpg'),
+            duration: readRuns(r.lengthText),
+            meta: [views, pub].filter(Boolean).join(' · '),
+            isShort: false,
+            isLive: false
+          });
+        }
+        continue;
+      }
+
+      if (Array.isArray(cur)) {
+        for (let i = cur.length - 1; i >= 0; i--) stack.push(cur[i]);
+      } else {
+        for (const k of Object.keys(cur)) {
+          if (k === 'responseContext' || k === 'trackingParams' || k === 'clickTrackingParams') continue;
+          const v = cur[k];
+          if (v && typeof v === 'object') stack.push(v);
+        }
+      }
+    }
+
+    if (vid && comments.length > 0) {
+      const prev = store.commentsByVideo.get(vid) || { items: [], hasMore: true, total: 0, loaded: false };
+      const map = new Map(prev.items.map((x) => [x.cid, x]));
+      for (const c of comments) {
+        const old = map.get(c.cid);
+        map.set(c.cid, old ? { ...old, ...c } : c);
+      }
+      store.commentsByVideo.set(vid, {
+        items: Array.from(map.values()),
+        hasMore: true,
+        total: Math.max(prev.total, map.size),
+        loaded: true
+      });
+      emit('comments', { videoId: vid });
+    }
+
+    if (vid && related.length > 0) {
+      store.relatedByVideo.set(vid, related);
+      emit('related', { videoId: vid, items: related });
+    }
+  }
+
+  function watchUrl(url) {
+    return (
+      url.includes('/youtubei/v1/next') ||
+      url.includes('/youtubei/v1/reel/reel_item_watch') ||
+      url.includes('/youtubei/v1/comment/') ||
+      url.includes('/youtubei/v1/like/') ||
+      url.includes('/youtubei/v1/subscription/')
+    );
+  }
+
+  function attach() {
+    const cf = window.fetch;
+    if (typeof cf === 'function' && !cf.__sfYtWrapped) {
+      const wf = function (...args) {
+        const p = cf.apply(this, args);
+        try {
+          const u = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+          if (watchUrl(u)) {
+            const vidSnap = currentVideoId();
+            p.then((res) => {
+              if (!res || !res.ok) return;
+              return res.clone().json().then((json) => harvestYtPayload(json, vidSnap));
+            }).catch(() => {});
+          }
+        } catch {}
+        return p;
+      };
+      wf.__sfYtWrapped = true;
+      try { window.fetch = wf; } catch {}
+    }
+  }
+
+  attach();
+  document.addEventListener('DOMContentLoaded', attach);
+  setTimeout(attach, 1000);
+})();`;
+
+const HOST_DISPATCH = `(() => {
+  const h = (location.hostname || '').toLowerCase();
+  if (h.includes('tiktok.com')) {
+    ${TIKTOK_NET_TAP}
+  } else if (h.includes('instagram.com')) {
+    ${INSTAGRAM_NET_TAP}
+  } else if (h.includes('youtube.com')) {
+    ${YOUTUBE_NET_TAP}
+  }
+})();`;
+
 try {
-  webFrame.executeJavaScript(EARLY_NET_TAP).catch(() => {});
+  webFrame.executeJavaScript(HOST_DISPATCH).catch(() => {});
 } catch {}
 
 window.addEventListener('message', (event) => {

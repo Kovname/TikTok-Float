@@ -122,7 +122,8 @@ button {
   background: var(--canvas);
 }
 
-#view,
+.webview-pool,
+.pool-view,
 #dmVideoView {
   position: absolute;
   inset: 0;
@@ -130,6 +131,24 @@ button {
   height: 100%;
   border-radius: calc(var(--radius-bezel) - 1px);
   background: var(--canvas);
+}
+
+.pool-view {
+  z-index: 1;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.pool-view.bg-inactive {
+  z-index: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+#dmVideoView {
+  z-index: 2;
 }
 
 /* ─── Слой жестов поверх видео ────────────────────────────────────── */
@@ -438,7 +457,7 @@ button {
 #bezel:hover .drag-pill,
 #bezel.chrome-open .drag-pill,
 #bezel.force-top .drag-pill {
-  max-width: calc(100% - 216px);
+  max-width: calc(100% - 252px);
   background: var(--glass);
   border-color: var(--hairline);
 }
@@ -2405,6 +2424,416 @@ body.compact-mode .dock-speed {
   height: 28px;
   padding: 0 6px;
   font-size: 11px;
+}
+
+/* ─── Единый переключатель платформ, аккаунты и ландшафтный режим ── */
+
+.btn-icon-slot,
+.pill-icon-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
+
+.pill-icon-slot svg {
+  width: 14px;
+  height: 14px;
+}
+
+.account-circle {
+  overflow: hidden;
+  padding: 0;
+}
+
+.account-btn-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.account-btn-initial {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.platform-row {
+  position: relative;
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity 200ms var(--ease), transform 200ms var(--ease);
+}
+
+#bezel:hover .platform-row,
+#bezel.chrome-open .platform-row,
+#bezel.force-top .platform-row {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+#bezel.settings-open .platform-row {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.platform-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--refract);
+}
+
+.platform-pill {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), transform 120ms var(--ease);
+}
+
+.platform-pill svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+
+.platform-pill:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.platform-pill:active {
+  transform: scale(0.96);
+}
+
+.platform-pill.active {
+  background: var(--text-primary);
+  color: #0e0e11;
+  font-weight: 600;
+}
+
+.sub-mode-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--glass);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--refract);
+}
+
+.sub-mode-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+
+.sub-mode-btn:hover {
+  color: var(--text-primary);
+}
+
+.sub-mode-btn.active {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.dock-time {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  padding-left: 2px;
+}
+
+/* ─── Единый iOS-лист аккаунтов ──────────────────────────────────── */
+
+.account-sheet {
+  position: absolute;
+  z-index: 32;
+  top: 52px;
+  right: 12px;
+  width: min(292px, calc(100% - 24px));
+  max-height: calc(100% - 76px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--glass-strong);
+  backdrop-filter: blur(28px) saturate(170%);
+  border: 1px solid var(--hairline);
+  box-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.56),
+    var(--refract);
+  overflow-y: auto;
+}
+
+.acct-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.acct-plat-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--hairline-soft);
+}
+
+.acct-plat-btn {
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.acct-plat-btn:hover {
+  color: var(--text-primary);
+}
+
+.acct-plat-btn.active {
+  background: var(--text-primary);
+  color: #0e0e11;
+  font-weight: 600;
+}
+
+.account-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.account-row:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.account-row.active {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+.account-row-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+}
+
+.acct-ava {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline-soft);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.acct-ava img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.acct-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.acct-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.acct-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.acct-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--positive);
+  flex-shrink: 0;
+}
+
+.acct-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.acct-mini-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
+}
+
+.acct-mini-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text-primary);
+}
+
+.acct-mini-btn.danger:hover {
+  background: rgba(255, 59, 48, 0.2);
+  color: #ffb4ae;
+}
+
+.acct-mini-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.add-account-form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.add-account-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--hairline);
+  color: var(--text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.add-account-input:focus {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.add-account-ok {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: var(--text-primary);
+  color: #0e0e11;
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.acct-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--hairline-soft);
+}
+
+/* ─── Ландшафтный режим (YouTube 16:9) ───────────────────────────── */
+
+body.landscape-mode .control-dock {
+  left: 16px;
+  right: 16px;
+  bottom: 14px;
+  padding: 6px 10px;
+  gap: 6px;
+  border-radius: 20px;
+}
+
+body.landscape-mode .video-hud {
+  bottom: 92px;
+}
+
+body.landscape-mode .hud-desc {
+  -webkit-line-clamp: 1;
+}
+
+body.landscape-mode .settings-sheet {
+  max-height: calc(100% - 68px);
+}
+
+body.compact-mode .plat-label {
+  display: none;
+}
+
+body.compact-mode .platform-pill {
+  padding: 0 8px;
+}
+
+body.compact-mode .sub-mode-bar {
+  display: none;
+}
+
+body.compact-mode #accountBtn {
+  width: 28px;
+  height: 28px;
 }
 
 :focus-visible {

@@ -78,6 +78,27 @@ let inboxLoadTimer = null;
 let inboxLoadTimedOut = false;
 let webModeActive = false;
 let webViewInitialized = false;
+let currentMode = { platform: 'tiktok', partition: '', accountLabel: 'Основной' };
+let activeWebPartition = null;
+let activeWebPlatform = null;
+
+const IG_DIRECT_CSS = `
+  html, body {
+    background: #141418 !important;
+    color-scheme: dark !important;
+  }
+  nav, [role="navigation"], [aria-label="Primary navigation"], [aria-label="Основная навигация"] {
+    display: none !important;
+    width: 0 !important;
+  }
+  main, section > main {
+    margin-left: 0 !important;
+    width: 100vw !important;
+    max-width: 100vw !important;
+  }
+  ::-webkit-scrollbar { width: 5px !important; height: 5px !important; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16) !important; border-radius: 999px !important; }
+`;
 
 const LIVE_DM_CSS = `
   header,
@@ -129,7 +150,117 @@ const LIVE_DM_CSS = `
   }
 `;
 
+function rebuildWebChatView(platform, partition) {
+  if (!els.webChatPane) return;
+  const wantPart = String(partition || '');
+  if (webViewInitialized && activeWebPlatform === platform && activeWebPartition === wantPart && els.liveDmView) {
+    return;
+  }
+
+  activeWebPlatform = platform;
+  activeWebPartition = wantPart;
+  webViewInitialized = true;
+
+  els.webChatPane.innerHTML = '';
+  const wv = document.createElement('webview');
+  wv.id = 'liveDmView';
+  wv.className = 'live-dm-view';
+  wv.setAttribute('allowpopups', '');
+  if (wantPart) wv.setAttribute('partition', wantPart);
+  els.webChatPane.appendChild(wv);
+  els.liveDmView = wv;
+
+  const isIg = platform === 'instagram';
+  const cssToUse = isIg ? IG_DIRECT_CSS : LIVE_DM_CSS;
+  const hookJs = isIg
+    ? `(() => {
+        if (window.__SF_IG_DM_HOOK__) return;
+        window.__SF_IG_DM_HOOK__ = true;
+        document.addEventListener('click', (e) => {
+          const a = e.target && e.target.closest ? e.target.closest('a[href*="/reel/"], a[href*="/reels/"], a[href*="/p/"]') : null;
+          if (a && a.href && /\\/(?:reel|reels|p)\\/[A-Za-z0-9_-]+/.test(a.href)) {
+            e.preventDefault();
+            e.stopPropagation();
+            window.open(a.href, '_blank');
+          }
+        }, true);
+      })();`
+    : `(() => {
+        if (window.__TTF_LIVE_DM_HOOK__) return;
+        window.__TTF_LIVE_DM_HOOK__ = true;
+        document.addEventListener('click', (e) => {
+          const a = e.target && e.target.closest ? e.target.closest('a[href*="/video/"], a[href*="/photo/"]') : null;
+          if (a && a.href && /\\/(?:video|photo)\\/\\d+/.test(a.href)) {
+            e.preventDefault();
+            e.stopPropagation();
+            window.open(a.href, '_blank');
+          }
+        }, true);
+      })();`;
+
+  const injectCleanUi = () => {
+    try {
+      wv.insertCSS(cssToUse).catch(() => {});
+      wv.executeJavaScript(hookJs, true).catch(() => {});
+    } catch {}
+  };
+
+  wv.addEventListener('dom-ready', injectCleanUi);
+  wv.addEventListener('did-finish-load', injectCleanUi);
+  wv.addEventListener('did-navigate-in-page', injectCleanUi);
+  wv.src = isIg
+    ? 'https://www.instagram.com/direct/inbox/'
+    : 'https://www.tiktok.com/messages?lang=ru';
+}
+
+function applyMessagesMode(mode) {
+  if (!mode || typeof mode !== 'object') return;
+  const prevPlat = currentMode.platform;
+  const prevPart = currentMode.partition;
+  currentMode = {
+    platform: mode.platform === 'instagram' ? 'instagram' : 'tiktok',
+    partition: String(mode.partition || ''),
+    accountLabel: String(mode.accountLabel || 'Основной')
+  };
+
+  const isIg = currentMode.platform === 'instagram';
+  if (els.webModeBtn) {
+    els.webModeBtn.classList.toggle('hidden', isIg);
+  }
+  if (els.unreadBadge && isIg) {
+    els.unreadBadge.classList.add('hidden');
+  }
+
+  if (isIg) {
+    webModeActive = true;
+    els.workspace.classList.add('hidden');
+    els.loginView.classList.add('hidden');
+    els.backBtn.classList.add('hidden');
+    els.webChatPane.classList.remove('hidden');
+    els.headerTitle.textContent = 'Direct · Instagram';
+    rebuildWebChatView('instagram', currentMode.partition);
+  } else {
+    if (prevPlat === 'instagram') {
+      webModeActive = false;
+    }
+    if (prevPart !== currentMode.partition && webModeActive) {
+      rebuildWebChatView('tiktok', currentMode.partition);
+    }
+    toggleWebMode(webModeActive);
+  }
+}
+
 function toggleWebMode(forceState) {
+  if (currentMode.platform === 'instagram') {
+    webModeActive = true;
+    els.webChatPane.classList.remove('hidden');
+    els.workspace.classList.add('hidden');
+    els.loginView.classList.add('hidden');
+    els.backBtn.classList.add('hidden');
+    els.headerTitle.textContent = 'Direct · Instagram';
+    rebuildWebChatView('instagram', currentMode.partition);
+    return;
+  }
   webModeActive = typeof forceState === 'boolean' ? forceState : !webModeActive;
   if (els.webModeBtn) {
     els.webModeBtn.classList.toggle('active', webModeActive);
@@ -154,36 +285,7 @@ function toggleWebMode(forceState) {
 }
 
 function ensureLiveDmWebview() {
-  if (!els.liveDmView || webViewInitialized) return;
-  webViewInitialized = true;
-
-  const injectCleanUi = () => {
-    try {
-      els.liveDmView.insertCSS(LIVE_DM_CSS).catch(() => {});
-      els.liveDmView
-        .executeJavaScript(
-          `(() => {
-            if (window.__TTF_LIVE_DM_HOOK__) return;
-            window.__TTF_LIVE_DM_HOOK__ = true;
-            document.addEventListener('click', (e) => {
-              const a = e.target && e.target.closest ? e.target.closest('a[href*="/video/"], a[href*="/photo/"]') : null;
-              if (a && a.href && /\\/(?:video|photo)\\/\\d+/.test(a.href)) {
-                e.preventDefault();
-                e.stopPropagation();
-                window.open(a.href, '_blank');
-              }
-            }, true);
-          })();`,
-          true
-        )
-        .catch(() => {});
-    } catch {}
-  };
-
-  els.liveDmView.addEventListener('dom-ready', injectCleanUi);
-  els.liveDmView.addEventListener('did-finish-load', injectCleanUi);
-  els.liveDmView.addEventListener('did-navigate-in-page', injectCleanUi);
-  els.liveDmView.src = 'https://www.tiktok.com/messages?lang=ru';
+  rebuildWebChatView(currentMode.platform, currentMode.partition);
 }
 
 document.addEventListener('DOMContentLoaded', init);
@@ -208,6 +310,9 @@ async function init() {
   window.messagesApi.onWindowState((info) => {
     if (info) updateDockUI(Boolean(info.docked));
   });
+  if (window.messagesApi.onModeChanged) {
+    window.messagesApi.onModeChanged((mode) => applyMessagesMode(mode));
+  }
 
   armInboxLoadTimeout();
   renderStoriesBar();
@@ -216,7 +321,8 @@ async function init() {
     const initial = await window.messagesApi.getInitialState();
     if (initial) {
       updateDockUI(Boolean(initial.docked));
-      if (initial.snapshot) handleSnapshot(initial.snapshot);
+      if (initial.mode) applyMessagesMode(initial.mode);
+      if (initial.snapshot && currentMode.platform === 'tiktok') handleSnapshot(initial.snapshot);
     }
   } catch (err) {
     console.error(err);
@@ -247,7 +353,13 @@ function bindHeaderControls() {
     els.threadOpenWebBtn.addEventListener('click', () => toggleWebMode(true));
   }
   els.refreshBtn.addEventListener('click', async () => {
-    toast('Обновляю сообщения…');
+    toast(currentMode.platform === 'instagram' ? 'Обновляю Direct…' : 'Обновляю сообщения…');
+    if (currentMode.platform === 'instagram') {
+      if (els.liveDmView && webViewInitialized) {
+        try { els.liveDmView.reload(); } catch {}
+      }
+      return;
+    }
     armInboxLoadTimeout();
     if (webModeActive && els.liveDmView && webViewInitialized) {
       try { els.liveDmView.reload(); } catch {}
@@ -415,6 +527,10 @@ function syncViewMode() {
 
 function handleSnapshot(next) {
   if (!next || typeof next !== 'object') return;
+  if (currentMode.platform === 'instagram') {
+    snapshot = next;
+    return;
+  }
   if (threadLoading && selectedChat) {
     const want = String(selectedChat.name || '').trim().toLowerCase();
     const got = String((next.activeHeader && next.activeHeader.name) || '').trim().toLowerCase();

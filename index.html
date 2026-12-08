@@ -6,7 +6,7 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
   >
-  <title>TikTok Float</title>
+  <title>Social Float</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -24,25 +24,23 @@
     <div id="bezel">
       <!-- Видеосцена -->
       <main id="stage">
-        <webview
-          id="view"
-          webpreferences="backgroundThrottling=false, contextIsolation=yes, nodeIntegration=no"
-        ></webview>
+        <!-- Пул живых webview для мгновенного переключения между TikTok, Instagram, YouTube и аккаунтами -->
+        <div id="webviewPool" class="webview-pool"></div>
 
-        <!-- Отдельная вкладка для просмотра ролика, присланного в ЛС (не сбивает ленту рекомендаций) -->
+        <!-- Отдельная вкладка для просмотра ролика/истории, присланных в ЛС (не сбивает ленту) -->
         <webview
           id="dmVideoView"
           class="hidden"
           webpreferences="backgroundThrottling=false, contextIsolation=yes, nodeIntegration=no"
         ></webview>
 
-        <!-- Слой жестов: 1 клик = пауза, 2 клика = лайк, удержание = репост -->
+        <!-- Слой жестов: 1 клик = пауза, 2 клика = лайк, удержание = репост/сохранить/подписаться -->
         <div id="gestureLayer" aria-label="Область управления видео"></div>
 
         <!-- Анимация лайков по двойному клику -->
         <div id="heartLayer" aria-hidden="true"></div>
 
-        <!-- Индикатор удержания для репоста -->
+        <!-- Индикатор удержания для быстрого действия -->
         <div id="holdRing" class="hold-ring" aria-hidden="true">
           <div class="hold-ring-badge">
             <svg class="hold-ring-svg" viewBox="0 0 64 64">
@@ -56,7 +54,7 @@
               <path d="M20.5 13v2a3 3 0 0 1-3 3h-14"></path>
             </svg>
           </div>
-          <span class="hold-ring-label">Репост</span>
+          <span id="holdRingLabel" class="hold-ring-label">Репост</span>
         </div>
 
         <!-- Краткий центральный индикатор паузы/воспроизведения -->
@@ -79,10 +77,13 @@
                   <path d="M6.5 12h11"></path>
                 </svg>
               </button>
+              <!-- Контекстная боковая панель: ЛС TikTok / Direct Instagram / Рекомендации YouTube -->
               <button id="messagesBtn" class="glass-circle" type="button" title="Личные сообщения (D)" aria-label="Личные сообщения" aria-pressed="false">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
-                </svg>
+                <span id="messagesBtnIcon" class="btn-icon-slot">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+                  </svg>
+                </span>
                 <span id="messagesUnreadDot" class="unread-dot hidden" aria-hidden="true"></span>
               </button>
             </div>
@@ -97,6 +98,15 @@
             </div>
 
             <div class="top-group top-right">
+              <button id="accountBtn" class="glass-circle account-circle" type="button" title="Аккаунты" aria-label="Аккаунты" aria-expanded="false">
+                <img id="accountBtnAvatar" class="account-btn-img hidden" alt="" referrerpolicy="no-referrer">
+                <span id="accountBtnInitial" class="account-btn-initial">О</span>
+              </button>
+              <button id="aspectBtn" class="glass-circle hidden" type="button" title="Переключить 16:9 / 9:16" aria-label="Формат окна">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="6" width="18" height="12" rx="2.5"></rect>
+                </svg>
+              </button>
               <button id="pinBtn" class="glass-circle" type="button" title="Закрепить поверх окон" aria-label="Закрепить поверх окон" aria-pressed="true">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M9.5 4.5h5l-.8 5.4 2.8 2.6v1.5h-9v-1.5l2.8-2.6-.8-5.4z"></path>
@@ -121,7 +131,39 @@
             </div>
           </div>
 
-          <!-- Баннер режима QR-входа или проверки TikTok -->
+          <!-- Единый быстрый переключатель платформ (TikTok · Instagram · YouTube) -->
+          <div id="platformRow" class="platform-row">
+            <div id="platformSwitcher" class="platform-switcher" role="tablist" aria-label="Платформа">
+              <button class="platform-pill active" type="button" data-platform="tiktok" role="tab" aria-selected="true" title="TikTok (Alt+1)">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M15.4 4.2c.6 1.7 1.9 2.9 3.6 3.2v2.7a7.3 7.3 0 0 1-3.5-1v6.2a5.5 5.5 0 1 1-4.8-5.4v2.8a2.7 2.7 0 1 0 2 2.6V4.2h2.7z"></path>
+                </svg>
+                <span class="plat-label">TikTok</span>
+              </button>
+              <button class="platform-pill" type="button" data-platform="instagram" role="tab" aria-selected="false" title="Instagram (Alt+2)">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3.5" y="3.5" width="17" height="17" rx="4.5"></rect>
+                  <circle cx="12" cy="12" r="4"></circle>
+                  <circle cx="17.2" cy="6.8" r="1" fill="currentColor" stroke="none"></circle>
+                </svg>
+                <span class="plat-label">Insta</span>
+              </button>
+              <button class="platform-pill" type="button" data-platform="youtube" role="tab" aria-selected="false" title="YouTube (Alt+3)">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M21.2 8.2a2.6 2.6 0 0 0-1.8-1.8C17.8 6 12 6 12 6s-5.8 0-7.4.4a2.6 2.6 0 0 0-1.8 1.8A27 27 0 0 0 2.4 12c0 1.3.1 2.6.4 3.8a2.6 2.6 0 0 0 1.8 1.8C6.2 18 12 18 12 18s5.8 0 7.4-.4a2.6 2.6 0 0 0 1.8-1.8c.3-1.2.4-2.5.4-3.8 0-1.3-.1-2.6-.4-3.8zM10.2 14.7V9.3L15 12l-4.8 2.7z"></path>
+                </svg>
+                <span class="plat-label">YouTube</span>
+              </button>
+            </div>
+
+            <!-- Быстрый подрежим для Instagram (Reels/Лента) или YouTube (Shorts/Видео) -->
+            <div id="subModeBar" class="sub-mode-bar hidden" role="group" aria-label="Раздел">
+              <button id="subModeFirst" class="sub-mode-btn active" type="button">Reels</button>
+              <button id="subModeSecond" class="sub-mode-btn" type="button">Лента</button>
+            </div>
+          </div>
+
+          <!-- Баннер режима входа или нативного интерфейса -->
           <div id="modeBanner" class="mode-banner hidden">
             <span id="modeBannerText">Отсканируй QR-код в TikTok</span>
             <button id="modeDoneBtn" class="mode-done-btn" type="button">Готово</button>
@@ -142,7 +184,7 @@
           </div>
         </header>
 
-        <!-- Чистый минималистичный HUD автора (без правого столбца кнопок поверх видео) -->
+        <!-- Единый минималистичный HUD автора -->
         <section id="videoHud" class="video-hud" aria-label="Информация о ролике">
           <div class="bottom-scrim" aria-hidden="true"></div>
 
@@ -151,20 +193,17 @@
               <div class="hud-author">
                 <div id="hudAvatarWrap" class="hud-avatar-wrap">
                   <img id="hudAvatar" class="hud-avatar hidden" alt="" referrerpolicy="no-referrer">
-                  <span id="hudAvatarFallback" class="hud-avatar-fallback">T</span>
+                  <span id="hudAvatarFallback" class="hud-avatar-fallback">S</span>
                 </div>
-                <span id="hudHandle" class="hud-handle">@tiktok</span>
+                <span id="hudHandle" class="hud-handle">@social</span>
                 <span id="hudLikedBadge" class="hud-status-badge is-liked hidden" title="Лайк поставлен" aria-label="Лайк поставлен">
                   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M12 20.6l-1.4-1.28C5.4 14.66 2.2 11.74 2.2 8.2A4.9 4.9 0 0 1 7.1 3.3c1.82 0 3.55.86 4.9 2.22C13.35 4.16 15.08 3.3 16.9 3.3a4.9 4.9 0 0 1 4.9 4.9c0 3.54-3.2 6.46-8.4 11.12L12 20.6z"></path>
                   </svg>
                 </span>
-                <span id="hudRepostBadge" class="hud-status-badge is-reposted hidden" title="В репостах" aria-label="В репостах">
+                <span id="hudRepostBadge" class="hud-status-badge is-reposted hidden" title="Отмечено" aria-label="Отмечено">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M17 2.5l3.5 3.5L17 9.5"></path>
-                    <path d="M3.5 11V9a3 3 0 0 1 3-3h14"></path>
-                    <path d="M7 21.5L3.5 18 7 14.5"></path>
-                    <path d="M20.5 13v2a3 3 0 0 1-3 3h-14"></path>
+                    <path d="M5 12.5l4.5 4.5L19 7.5"></path>
                   </svg>
                 </span>
               </div>
@@ -181,7 +220,7 @@
           </div>
         </section>
 
-        <!-- Нижняя плавающая iOS-панель: сверху реакции (лайк, комменты, отправить, репост), снизу плеер -->
+        <!-- Нижняя плавающая iOS-панель -->
         <nav id="controlDock" class="control-dock" aria-label="Управление и действия">
           <div class="dock-engage-row">
             <button id="hudLikeBtn" class="engage-pill" type="button" title="Поставить или убрать лайк" aria-label="Лайк" aria-pressed="false">
@@ -191,28 +230,32 @@
               <span id="hudLikeCount" class="engage-count tabular">0</span>
             </button>
 
-            <button id="hudCommentBtn" class="engage-pill" type="button" title="Открыть комментарии (C)" aria-label="Комментарии" aria-pressed="false">
+            <button id="hudCommentBtn" class="engage-pill" type="button" title="Открыть или скрыть комментарии (C)" aria-label="Комментарии" aria-pressed="false">
               <svg class="comment-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M20.5 11.5a8.2 8.2 0 0 1-.88 3.72 8.3 8.3 0 0 1-7.42 4.58 8.2 8.2 0 0 1-3.72-.88L3.5 20.5l1.58-4.98a8.2 8.2 0 0 1-.88-3.72 8.3 8.3 0 0 1 4.58-7.42 8.2 8.2 0 0 1 3.72-.88h.4a8.28 8.28 0 0 1 7.6 7.6v.4z"></path>
               </svg>
               <span id="hudCommentCount" class="engage-count tabular">0</span>
             </button>
 
-            <button id="hudShareBtn" class="engage-pill" type="button" title="Отправить контактам" aria-label="Отправить контактам">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M21 3L10 14"></path>
-                <path d="M21 3l-7 18-4-7-7-4 18-7z"></path>
-              </svg>
-              <span class="engage-label">В ЛС</span>
+            <button id="hudShareBtn" class="engage-pill" type="button" title="Поделиться" aria-label="Поделиться">
+              <span id="hudShareIcon" class="pill-icon-slot">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 3L10 14"></path>
+                  <path d="M21 3l-7 18-4-7-7-4 18-7z"></path>
+                </svg>
+              </span>
+              <span id="hudShareLabel" class="engage-label">В ЛС</span>
             </button>
 
-            <button id="hudRepostBtn" class="engage-pill" type="button" title="Сделать или убрать репост" aria-label="Репост" aria-pressed="false">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M17 2.5l3.5 3.5L17 9.5"></path>
-                <path d="M3.5 11V9a3 3 0 0 1 3-3h14"></path>
-                <path d="M7 21.5L3.5 18 7 14.5"></path>
-                <path d="M20.5 13v2a3 3 0 0 1-3 3h-14"></path>
-              </svg>
+            <button id="hudRepostBtn" class="engage-pill" type="button" title="Репост" aria-label="Репост" aria-pressed="false">
+              <span id="hudRepostIcon" class="pill-icon-slot">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17 2.5l3.5 3.5L17 9.5"></path>
+                  <path d="M3.5 11V9a3 3 0 0 1 3-3h14"></path>
+                  <path d="M7 21.5L3.5 18 7 14.5"></path>
+                  <path d="M20.5 13v2a3 3 0 0 1-3 3h-14"></path>
+                </svg>
+              </span>
               <span id="hudRepostLabel" class="engage-label">Репост</span>
             </button>
           </div>
@@ -252,6 +295,7 @@
               </div>
 
               <button id="speedBtn" class="dock-speed tabular" type="button" title="Скорость видео (ПКМ — сброс на 1×)" aria-label="Скорость видео">1×</button>
+              <span id="timeDisplay" class="dock-time tabular hidden">0:00</span>
             </div>
 
             <div class="dock-center">
@@ -295,6 +339,43 @@
           </div>
         </div>
 
+        <!-- Единый iOS-лист мультиаккаунта -->
+        <aside id="accountSheet" class="account-sheet hidden" aria-label="Управление аккаунтами">
+          <div class="acct-head">
+            <span class="sheet-label">Аккаунты</span>
+            <div id="acctPlatTabs" class="acct-plat-tabs" role="tablist">
+              <button class="acct-plat-btn active" type="button" data-plat="tiktok">TikTok</button>
+              <button class="acct-plat-btn" type="button" data-plat="instagram">Insta</button>
+              <button class="acct-plat-btn" type="button" data-plat="youtube">YouTube</button>
+            </div>
+          </div>
+
+          <ul id="accountList" class="account-list" role="listbox"></ul>
+
+          <div id="addAccountForm" class="add-account-form hidden">
+            <input id="addAccountInput" class="add-account-input" type="text" placeholder="Название (напр. Рабочий)" maxlength="32" autocomplete="off">
+            <button id="addAccountConfirmBtn" class="add-account-ok" type="button">Создать</button>
+          </div>
+
+          <div class="acct-footer">
+            <button id="addAccountBtn" class="sheet-action-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+                <path d="M12 5v14"></path>
+                <path d="M5 12h14"></path>
+              </svg>
+              <span>Добавить аккаунт</span>
+            </button>
+            <button id="accountLoginBtn" class="sheet-action-btn" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"></path>
+                <path d="M10 17l5-5-5-5"></path>
+                <path d="M15 12H3"></path>
+              </svg>
+              <span id="accountLoginLabel">Войти в аккаунт</span>
+            </button>
+          </div>
+        </aside>
+
         <!-- Всплывающий iOS-лист настроек -->
         <aside id="settingsSheet" class="settings-sheet hidden" aria-label="Настройки окна">
           <div class="sheet-section">
@@ -330,7 +411,7 @@
             </div>
           </div>
 
-          <div class="sheet-section">
+          <div id="skipLivesSection" class="sheet-section">
             <div class="sheet-toggle-row">
               <div class="sheet-toggle-copy">
                 <span class="sheet-label">Скрывать стримы</span>
@@ -343,6 +424,25 @@
                 role="switch"
                 aria-checked="true"
                 aria-label="Скрывать стримы в ленте"
+              >
+                <span class="ios-switch-thumb" aria-hidden="true"></span>
+              </button>
+            </div>
+          </div>
+
+          <div id="ytLandscapeSection" class="sheet-section hidden">
+            <div class="sheet-toggle-row">
+              <div class="sheet-toggle-copy">
+                <span class="sheet-label">Автоформат 16:9</span>
+                <span class="sheet-hint">Расширяет окно для обычных видео YouTube</span>
+              </div>
+              <button
+                id="ytLandscapeBtn"
+                class="ios-switch"
+                type="button"
+                role="switch"
+                aria-checked="true"
+                aria-label="Автоформат 16:9 для видео YouTube"
               >
                 <span class="ios-switch-thumb" aria-hidden="true"></span>
               </button>
@@ -398,14 +498,14 @@
                 <path d="M18.5 14v2.5"></path>
                 <path d="M14 18.5h6.5v2"></path>
               </svg>
-              <span>Войти по QR-коду</span>
+              <span id="qrLoginLabel">Войти по QR-коду</span>
             </button>
             <button id="siteMenuBtn" class="sheet-action-btn" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M20 21a8 8 0 0 0-16 0"></path>
                 <circle cx="12" cy="8" r="4"></circle>
               </svg>
-              <span>Интерфейс TikTok</span>
+              <span id="siteMenuLabel">Интерфейс TikTok</span>
             </button>
             <button id="reloadBtn" class="sheet-action-btn" type="button">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -425,7 +525,7 @@
           </div>
         </aside>
 
-        <!-- Нижний iOS-лист «Отправить контактам» (недавние контакты всегда сверху) -->
+        <!-- Нижний iOS-лист «Отправить контактам» (для TikTok) -->
         <section id="shareSheet" class="share-sheet hidden" role="dialog" aria-label="Отправить контактам">
           <div class="share-grabber" aria-hidden="true"></div>
           <div class="share-header">
@@ -488,14 +588,14 @@
           </div>
         </section>
 
-        <!-- Предложение входа по QR-коду при первом запуске -->
+        <!-- Предложение входа при первом запуске -->
         <div id="qrWelcome" class="qr-welcome hidden" role="dialog" aria-labelledby="qrWelcomeTitle">
           <div class="qr-card">
             <img class="qr-app-icon" src="icon.png" alt="">
-            <h2 id="qrWelcomeTitle" class="qr-title">Войди в TikTok по QR-коду</h2>
-            <p class="qr-sub">Отсканируй код в приложении на телефоне — так заработают твоя лента, лайки, репосты и комментарии</p>
+            <h2 id="qrWelcomeTitle" class="qr-title">Войди в аккаунт</h2>
+            <p id="qrWelcomeSub" class="qr-sub">Так заработают твои рекомендации, лайки, комментарии и мультиаккаунт</p>
             <div class="qr-actions">
-              <button id="welcomeQrBtn" class="primary-btn" type="button">Войти по QR-коду</button>
+              <button id="welcomeQrBtn" class="primary-btn" type="button">Войти</button>
               <button id="welcomeSkipBtn" class="ghost-btn" type="button">Продолжить без входа</button>
             </div>
           </div>
@@ -516,7 +616,7 @@
           </div>
           <div class="loading-caption">
             <div class="overlay-title">Загрузка ленты</div>
-            <div class="overlay-sub">Подключаюсь к TikTok</div>
+            <div class="overlay-sub">Подключаюсь к сервису</div>
           </div>
         </div>
 
@@ -530,7 +630,7 @@
                 <circle cx="12" cy="16.5" r="0.6" fill="currentColor" stroke="none"></circle>
               </svg>
             </div>
-            <div class="overlay-title">Не удалось открыть TikTok</div>
+            <div id="errorTitle" class="overlay-title">Не удалось открыть сервис</div>
             <div id="errorText" class="overlay-sub">Проверь соединение с интернетом и попробуй снова</div>
             <div class="error-actions">
               <button id="retryBtn" class="primary-btn" type="button">Повторить</button>
@@ -554,6 +654,8 @@
   </div>
 
   <script src="inject.js"></script>
+  <script src="inject-instagram.js"></script>
+  <script src="inject-youtube.js"></script>
   <script src="renderer.js"></script>
 </body>
 </html>

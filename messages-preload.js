@@ -35,5 +35,8 @@ contextBridge.exposeInMainWorld('messagesApi', {
   onWindowState: (callback) => {
     ipcRenderer.on('messages:window-state', (_event, next) => callback(next));
   },
+  onModeChanged: (callback) => {
+    ipcRenderer.on('messages:mode', (_event, mode) => callback(mode));
+  },
   platform: process.platform
 });

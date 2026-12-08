@@ -13,10 +13,19 @@ contextBridge.exposeInMainWorld('appApi', {
     ipcRenderer.send('share:stealth-send-result', payload),
   copyText: (text) => ipcRenderer.invoke('app:copy-text', text),
 
+  // Мультиаккаунт (TikTok, Instagram, YouTube)
+  addAccount: (payload) => ipcRenderer.invoke('accounts:add', payload),
+  switchAccount: (payload) => ipcRenderer.invoke('accounts:switch', payload),
+  renameAccount: (payload) => ipcRenderer.invoke('accounts:rename', payload),
+  removeAccount: (payload) => ipcRenderer.invoke('accounts:remove', payload),
+  updateAccountMeta: (payload) => ipcRenderer.send('accounts:update-meta', payload),
+  preparePartition: (partition) => ipcRenderer.invoke('session:prepare-partition', partition),
+
   minimize: () => ipcRenderer.send('window:minimize'),
   close: () => ipcRenderer.send('window:close'),
   cycleSize: () => ipcRenderer.invoke('window:cycle-size'),
   setPresetSize: (presetId) => ipcRenderer.invoke('window:set-preset', presetId),
+  setOrientation: (orientation) => ipcRenderer.invoke('window:set-orientation', orientation),
   scaleWindow: (deltaSteps) => ipcRenderer.invoke('window:scale', deltaSteps),
   startResize: (edge) =>
     ipcRenderer.send('window:resize-start', { target: 'main', edge }),
@@ -29,6 +38,8 @@ contextBridge.exposeInMainWorld('appApi', {
     ipcRenderer.invoke('webview:trusted-click', { x, y, webContentsId }),
   trustedKey: (keyCode, webContentsId) =>
     ipcRenderer.invoke('webview:trusted-key', { keyCode, webContentsId }),
+  trustedInsertText: (text, webContentsId) =>
+    ipcRenderer.invoke('webview:trusted-insert-text', { text, webContentsId }),
   activateFeed: (webContentsId) =>
     ipcRenderer.invoke('webview:activate', { webContentsId }),
 
@@ -37,11 +48,19 @@ contextBridge.exposeInMainWorld('appApi', {
   closeComments: () => ipcRenderer.send('comments:close'),
   pushCommentsData: (data) => ipcRenderer.send('comments:data', data),
 
-  toggleMessages: () => ipcRenderer.invoke('messages:toggle'),
-  openMessages: () => ipcRenderer.invoke('messages:open'),
+  toggleMessages: (platform) => ipcRenderer.invoke('messages:toggle', platform),
+  openMessages: (platform) => ipcRenderer.invoke('messages:open', platform),
   closeMessages: () => ipcRenderer.send('messages:close'),
   warmDmEngine: () => ipcRenderer.invoke('dm:warm'),
   sendVideoViaDm: (payload) => ipcRenderer.invoke('dm:send-video-fallback', payload),
+
+  // Отдельное окно рекомендаций YouTube
+  toggleYtRecs: () => ipcRenderer.invoke('yt-recs:toggle'),
+  openYtRecs: () => ipcRenderer.invoke('yt-recs:open'),
+  closeYtRecs: () => ipcRenderer.send('yt-recs:close'),
+  warmYtRecs: () => ipcRenderer.invoke('yt-recs:warm'),
+  pushYtRelated: (payload) => ipcRenderer.send('yt-recs:related-from-player', payload),
+  pushYtNowPlaying: (info) => ipcRenderer.send('yt-recs:now-playing', info),
 
   onStateChanged: (callback) => {
     ipcRenderer.on('state:changed', (_event, next) => callback(next));
@@ -68,7 +87,16 @@ contextBridge.exposeInMainWorld('appApi', {
     ipcRenderer.on('messages:unread', (_event, count) => callback(count));
   },
   onMessagesOpenLogin: (callback) => {
-    ipcRenderer.on('messages:open-login', () => callback());
+    ipcRenderer.on('messages:open-login', (_event, platform) => callback(platform));
+  },
+  onYtRecsWindowState: (callback) => {
+    ipcRenderer.on('yt-recs:window-state', (_event, next) => callback(next));
+  },
+  onYtRecsPlayVideo: (callback) => {
+    ipcRenderer.on('yt-recs:play-video', (_event, item) => callback(item));
+  },
+  onYtRecsOpenLogin: (callback) => {
+    ipcRenderer.on('yt-recs:open-login', () => callback());
   },
   onShareRefreshContactsStealth: (callback) => {
     ipcRenderer.on('share:refresh-contacts-stealth', () => callback());

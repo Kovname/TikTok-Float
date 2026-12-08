@@ -6,7 +6,7 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'"
   >
-  <title>Комментарии · TikTok Float</title>
+  <title>Комментарии · Social Float</title>
   <link rel="stylesheet" href="comments.css">
 </head>
 <body>
@@ -87,8 +87,8 @@
 
       <footer class="composer-wrap">
         <div id="loginBanner" class="login-banner hidden">
-          <span>Для отправки нужен вход в TikTok</span>
-          <button id="openLoginBtn" class="login-btn" type="button">Войти по QR</button>
+          <span id="loginBannerText">Для отправки нужен вход в аккаунт</span>
+          <button id="openLoginBtn" class="login-btn" type="button">Войти</button>
         </div>
 
         <div id="replyBar" class="reply-bar hidden">
@@ -158,7 +158,7 @@
 
           <div class="forward-contacts-scroll">
             <div id="forwardEmptyContacts" class="forward-empty hidden">
-              Загружаю контакты TikTok…
+              Нажми «Копировать» выше или выбери контакт TikTok
             </div>
             <ul id="forwardContactsList" class="forward-contacts-list" role="listbox"></ul>
           </div>

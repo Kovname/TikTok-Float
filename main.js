@@ -16,14 +16,15 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const DM_ENGINE = require('./dm-engine');
+const YT_RECS_ENGINE = require('./youtube-recs-engine');
 
 // Убираем спам Chromium WebRTC STUN в консоли (stun.l.google.com, errorcode -105)
 try {
   app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
 } catch {}
 
-const APP_TITLE = 'TikTok Float';
-const APP_ID = 'ru.tiktokfloat.desktop';
+const APP_TITLE = 'Social Float';
+const APP_ID = 'ru.socialfloat.desktop';
 const APP_DIR = __dirname;
 
 function resolveUnpacked(fileName) {
@@ -39,30 +40,70 @@ function resolveUnpacked(fileName) {
 const APP_ICON = resolveUnpacked('icon.ico');
 const WEBVIEW_PRELOAD = resolveUnpacked('webview-preload.js');
 const DM_ENGINE_PRELOAD = resolveUnpacked('dm-engine-preload.js');
+
 const TIKTOK_URL = 'https://www.tiktok.com/foryou?lang=ru';
 const TIKTOK_MESSAGES_URL = 'https://www.tiktok.com/messages?lang=ru';
+const INSTAGRAM_REELS_URL = 'https://www.instagram.com/reels/';
+const INSTAGRAM_FEED_URL = 'https://www.instagram.com/';
+const INSTAGRAM_DIRECT_URL = 'https://www.instagram.com/direct/inbox/';
+const YOUTUBE_HOME_URL = 'https://www.youtube.com/?hl=ru';
+const YOUTUBE_POPULAR_FALLBACK_URL = 'https://www.youtube.com/feed/trending?hl=ru';
+const YOUTUBE_SHORTS_URL = 'https://www.youtube.com/shorts?hl=ru';
+const YOUTUBE_SUBS_URL = 'https://www.youtube.com/feed/subscriptions?hl=ru';
+
+const PLATFORMS = ['tiktok', 'instagram', 'youtube'];
 
 const FRAME_PAD = 8;
 const MIN_WIDTH = 256;
-const MIN_HEIGHT = 448;
-const MAX_WIDTH = 680;
+const MIN_HEIGHT = 240;
+const PORTRAIT_MIN_HEIGHT = 448;
+const LANDSCAPE_MIN_WIDTH = 420;
+const MAX_WIDTH = 1240;
 const MAX_HEIGHT = 1140;
 const DEFAULT_ASPECT = 9 / 16;
+const LANDSCAPE_ASPECT = 16 / 9;
 
 const COMMENTS_MIN_WIDTH = 308;
-const COMMENTS_MIN_HEIGHT = 420;
+const COMMENTS_MIN_HEIGHT = 360;
 const COMMENTS_DEFAULT_WIDTH = 364;
 
 const MESSAGES_MIN_WIDTH = 336;
-const MESSAGES_MIN_HEIGHT = 460;
+const MESSAGES_MIN_HEIGHT = 420;
 const MESSAGES_DEFAULT_WIDTH = 388;
 const MESSAGES_MAX_WIDTH = 780;
+
+const YT_RECS_MIN_WIDTH = 328;
+const YT_RECS_MIN_HEIGHT = 360;
+const YT_RECS_DEFAULT_WIDTH = 388;
+const YT_RECS_MAX_WIDTH = 620;
 
 const DOCK_GAP = 4;
 
 app.setName(APP_TITLE);
 if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
-app.setPath('userData', path.join(app.getPath('appData'), 'TikTokFloat'));
+
+// Однократная миграция данных и сессии из прежнего TikTokFloat -> SocialFloat,
+// чтобы сохранённый вход в TikTok и настройки не потерялись при обновлении.
+(function setupUserDataDir() {
+  const appDataRoot = app.getPath('appData');
+  const nextDir = path.join(appDataRoot, 'SocialFloat');
+  const legacyDir = path.join(appDataRoot, 'TikTokFloat');
+  try {
+    if (!fs.existsSync(nextDir) && fs.existsSync(legacyDir)) {
+      fs.cpSync(legacyDir, nextDir, {
+        recursive: true,
+        errorOnExist: false,
+        filter: (src) => {
+          const base = path.basename(src);
+          return base !== 'SingletonLock' && base !== 'SingletonSocket' && base !== 'SingletonCookie' && base !== 'LOCK';
+        }
+      });
+    }
+  } catch (err) {
+    console.warn('Не удалось перенести старый профиль TikTokFloat:', err);
+  }
+  app.setPath('userData', nextDir);
+})();
 
 const CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -72,14 +113,36 @@ const CHROME_UA =
 app.userAgentFallback = CHROME_UA;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+
+function defaultAccountsMap() {
+  return {
+    tiktok: [{ id: 'default', label: 'Основной', handle: '', avatar: '', partition: '' }],
+    instagram: [{ id: 'default', label: 'Основной', handle: '', avatar: '', partition: '' }],
+    youtube: [{ id: 'default', label: 'Основной', handle: '', avatar: '', partition: '' }]
+  };
+}
 
 const DEFAULT_STATE = {
-  stateVersion: 3,
+  stateVersion: 4,
+  activePlatform: 'tiktok',
+  instagramSection: 'reels',
+  youtubeSection: 'shorts',
+  autoLandscapeYoutube: true,
+  accounts: defaultAccountsMap(),
+  activeAccountId: {
+    tiktok: 'default',
+    instagram: 'default',
+    youtube: 'default'
+  },
   bounds: null,
+  landscapeBounds: null,
   commentsBounds: null,
   commentsDocked: true,
   messagesBounds: null,
   messagesDocked: true,
+  ytRecsBounds: null,
+  ytRecsDocked: true,
   recentContacts: [],
   alwaysOnTop: true,
   opacity: 1,
@@ -102,32 +165,53 @@ const SIZE_PRESETS = [
   { id: 'large', label: 'Большой', width: 484, height: 848 }
 ];
 
+const LANDSCAPE_SIZE_PRESETS = [
+  { id: 'mini', label: 'Мини', width: 480, height: 286 },
+  { id: 'compact', label: 'Компакт', width: 600, height: 354 },
+  { id: 'standard', label: 'Стандарт', width: 720, height: 422 },
+  { id: 'large', label: 'Большой', width: 880, height: 512 }
+];
+
 const ZOOM_VALUES = [0.75, 0.8, 0.85, 0.9, 1, 1.1, 1.25];
 const SPEED_VALUES = [0.5, 1, 1.25, 1.5, 2];
 
 let win = null;
 let commentsWin = null;
 let messagesWin = null;
+let ytRecsWin = null;
 let dmEngineWin = null;
+let dmEnginePartition = '';
 let dmEngineReady = false;
 let latestDmSnapshot = null;
 let dmPendingVideoUrl = '';
 let dmResolvingVideo = false;
+let messagesPlatform = 'tiktok';
+let ytRecsEngineWin = null;
+let ytRecsEnginePartition = '';
+let ytRecsEngineReady = false;
+let ytRecsActiveTab = 'home'; // 'home' | 'related' | 'shorts' | 'subscriptions' | 'search'
+let ytRecsSearchQuery = '';
+let latestYtRecsEngineSnapshot = null;
+let latestYtRelatedItems = [];
+let latestYtNowPlaying = { videoId: '', title: '', channel: '', isShort: false };
 let apiFriendsStories = [];
 let storiesFetchInFlight = false;
 let lastStoriesFetchAt = 0;
 let storiesFetchDoneResolver = null;
 let fallbackGuestWebContents = null;
+let currentOrientation = 'portrait'; // 'portrait' | 'landscape'
 let state = { ...DEFAULT_STATE };
 let saveTimer = null;
 let boundsAnimTimer = null;
 let isSyncingDock = false;
 let latestCommentsPayload = null;
+const configuredSessions = new WeakSet();
 
 const resizeSessions = {
   main: null,
   comments: null,
-  messages: null
+  messages: null,
+  ytRecs: null
 };
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -172,6 +256,59 @@ function normalizeContacts(raw) {
   return out;
 }
 
+function normalizeAccountsMap(raw) {
+  const out = defaultAccountsMap();
+  if (!raw || typeof raw !== 'object') return out;
+  for (const plat of PLATFORMS) {
+    const src = Array.isArray(raw[plat]) ? raw[plat] : [];
+    const list = [];
+    const seen = new Set();
+    for (const acc of src) {
+      if (!acc || typeof acc !== 'object') continue;
+      const id = String(acc.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const isDefault = id === 'default';
+      list.push({
+        id,
+        label: String(acc.label || (isDefault ? 'Основной' : 'Аккаунт')).trim().slice(0, 40),
+        handle: String(acc.handle || '').replace(/^@/, '').trim().slice(0, 60),
+        avatar: typeof acc.avatar === 'string' ? acc.avatar.slice(0, 600) : '',
+        partition: isDefault ? '' : String(acc.partition || ('persist:sf_' + plat + '_' + id))
+      });
+      if (list.length >= 12) break;
+    }
+    if (!seen.has('default')) {
+      list.unshift({ id: 'default', label: 'Основной', handle: '', avatar: '', partition: '' });
+    }
+    out[plat] = list;
+  }
+  return out;
+}
+
+function normalizeActiveAccountMap(raw, accounts) {
+  const out = { tiktok: 'default', instagram: 'default', youtube: 'default' };
+  const src = raw && typeof raw === 'object' ? raw : {};
+  for (const plat of PLATFORMS) {
+    const id = String(src[plat] || 'default');
+    const exists = Array.isArray(accounts[plat]) && accounts[plat].some((a) => a.id === id);
+    out[plat] = exists ? id : 'default';
+  }
+  return out;
+}
+
+function getActiveAccount(platform) {
+  const plat = PLATFORMS.includes(platform) ? platform : 'tiktok';
+  const list = (state.accounts && state.accounts[plat]) || [];
+  const activeId = (state.activeAccountId && state.activeAccountId[plat]) || 'default';
+  return list.find((a) => a.id === activeId) || list[0] || { id: 'default', label: 'Основной', handle: '', avatar: '', partition: '' };
+}
+
+function getActivePartition(platform) {
+  const acc = getActiveAccount(platform);
+  return acc && acc.partition ? String(acc.partition) : '';
+}
+
 function normalizeState(raw) {
   const source = raw && typeof raw === 'object' ? raw : {};
   const merged = { ...DEFAULT_STATE, ...source };
@@ -189,13 +326,26 @@ function normalizeState(raw) {
         ? 'interval'
         : 'end';
 
+  const accounts = normalizeAccountsMap(merged.accounts);
+  const activeAccountId = normalizeActiveAccountMap(merged.activeAccountId, accounts);
+  const activePlatform = PLATFORMS.includes(merged.activePlatform) ? merged.activePlatform : 'tiktok';
+
   return {
-    stateVersion: 3,
+    stateVersion: 4,
+    activePlatform,
+    instagramSection: merged.instagramSection === 'feed' ? 'feed' : 'reels',
+    youtubeSection: merged.youtubeSection === 'watch' ? 'watch' : 'shorts',
+    autoLandscapeYoutube: merged.autoLandscapeYoutube !== false,
+    accounts,
+    activeAccountId,
     bounds: normalizeBounds(merged.bounds),
+    landscapeBounds: normalizeBounds(merged.landscapeBounds),
     commentsBounds: normalizeBounds(merged.commentsBounds),
     commentsDocked: merged.commentsDocked !== false,
     messagesBounds: normalizeBounds(merged.messagesBounds),
     messagesDocked: merged.messagesDocked !== false,
+    ytRecsBounds: normalizeBounds(merged.ytRecsBounds),
+    ytRecsDocked: merged.ytRecsDocked !== false,
     recentContacts: normalizeContacts(merged.recentContacts),
     alwaysOnTop: merged.alwaysOnTop !== false,
     opacity: Number.isFinite(opacity) ? clamp(opacity, 0.55, 1) : 1,
@@ -221,32 +371,47 @@ function loadState() {
   }
 }
 
+function activePresets() {
+  return currentOrientation === 'landscape' ? LANDSCAPE_SIZE_PRESETS : SIZE_PRESETS;
+}
+
 function detectPresetId(width) {
-  let closest = SIZE_PRESETS[2].id;
+  const presets = activePresets();
+  let closest = presets[2].id;
   let minDiff = Infinity;
-  for (const preset of SIZE_PRESETS) {
+  for (const preset of presets) {
     const diff = Math.abs(preset.width - width);
     if (diff < minDiff) {
       minDiff = diff;
       closest = preset.id;
     }
   }
-  return minDiff <= 22 ? closest : 'custom';
+  return minDiff <= 28 ? closest : 'custom';
 }
 
 function publicState() {
-  const { bounds, commentsBounds, messagesBounds, ...rest } = state;
+  const { bounds, landscapeBounds, commentsBounds, messagesBounds, ytRecsBounds, ...rest } = state;
   const currentBounds = win && !win.isDestroyed() ? win.getBounds() : bounds;
-  const width = currentBounds ? currentBounds.width : SIZE_PRESETS[2].width;
-  const height = currentBounds ? currentBounds.height : SIZE_PRESETS[2].height;
+  const presets = activePresets();
+  const width = currentBounds ? currentBounds.width : presets[2].width;
+  const height = currentBounds ? currentBounds.height : presets[2].height;
 
   return {
     ...rest,
     width,
     height,
+    orientation: currentOrientation,
     presetId: detectPresetId(width),
-    presets: SIZE_PRESETS,
+    presets,
     url: TIKTOK_URL,
+    urls: {
+      tiktok: TIKTOK_URL,
+      instagramReels: INSTAGRAM_REELS_URL,
+      instagramFeed: INSTAGRAM_FEED_URL,
+      instagramDirect: INSTAGRAM_DIRECT_URL,
+      youtubeShorts: YOUTUBE_SHORTS_URL,
+      youtubeHome: YOUTUBE_HOME_URL
+    },
     userAgent: CHROME_UA,
     webviewPreloadUrl: pathToFileURL(WEBVIEW_PRELOAD).toString(),
     version: app.getVersion()
@@ -256,7 +421,9 @@ function publicState() {
 function saveStateNow() {
   if (win && !win.isDestroyed() && !win.isMinimized() && !win.isFullScreen()) {
     const b = win.getBounds();
-    state.bounds = { x: b.x, y: b.y, width: b.width, height: b.height };
+    const box = { x: b.x, y: b.y, width: b.width, height: b.height };
+    if (currentOrientation === 'landscape') state.landscapeBounds = box;
+    else state.bounds = box;
   }
   if (
     commentsWin &&
@@ -275,6 +442,15 @@ function saveStateNow() {
   ) {
     const mb = messagesWin.getBounds();
     state.messagesBounds = { x: mb.x, y: mb.y, width: mb.width, height: mb.height };
+  }
+  if (
+    ytRecsWin &&
+    !ytRecsWin.isDestroyed() &&
+    !ytRecsWin.isMinimized() &&
+    !state.ytRecsDocked
+  ) {
+    const yb = ytRecsWin.getBounds();
+    state.ytRecsBounds = { x: yb.x, y: yb.y, width: yb.width, height: yb.height };
   }
 
   try {
@@ -358,12 +534,17 @@ function computeDockedPanelBounds(kind) {
   const area = display.workArea;
 
   const isMsg = kind === 'messages';
-  const targetWin = isMsg ? messagesWin : commentsWin;
-  const savedBounds = isMsg ? state.messagesBounds : state.commentsBounds;
-  const minW = isMsg ? MESSAGES_MIN_WIDTH : COMMENTS_MIN_WIDTH;
-  const minH = isMsg ? MESSAGES_MIN_HEIGHT : COMMENTS_MIN_HEIGHT;
-  const maxW = isMsg ? MESSAGES_MAX_WIDTH : 480;
-  const defW = isMsg ? MESSAGES_DEFAULT_WIDTH : COMMENTS_DEFAULT_WIDTH;
+  const isYtRecs = kind === 'ytRecs';
+  const targetWin = isMsg ? messagesWin : isYtRecs ? ytRecsWin : commentsWin;
+  const savedBounds = isMsg
+    ? state.messagesBounds
+    : isYtRecs
+      ? state.ytRecsBounds
+      : state.commentsBounds;
+  const minW = isMsg ? MESSAGES_MIN_WIDTH : isYtRecs ? YT_RECS_MIN_WIDTH : COMMENTS_MIN_WIDTH;
+  const minH = isMsg ? MESSAGES_MIN_HEIGHT : isYtRecs ? YT_RECS_MIN_HEIGHT : COMMENTS_MIN_HEIGHT;
+  const maxW = isMsg ? MESSAGES_MAX_WIDTH : isYtRecs ? YT_RECS_MAX_WIDTH : 480;
+  const defW = isMsg ? MESSAGES_DEFAULT_WIDTH : isYtRecs ? YT_RECS_DEFAULT_WIDTH : COMMENTS_DEFAULT_WIDTH;
 
   const currentWidth =
     targetWin && !targetWin.isDestroyed()
@@ -371,15 +552,18 @@ function computeDockedPanelBounds(kind) {
       : (savedBounds && savedBounds.width) || defW;
 
   const width = clamp(Math.round(currentWidth), minW, Math.min(maxW, area.width - 40));
-  const height = clamp(Math.round(mainBounds.height), minH, area.height - 16);
+  const desiredHeight = Math.max(mainBounds.height, isYtRecs ? 540 : 480);
+  const height = clamp(Math.round(desiredHeight), minH, area.height - 16);
 
   const rightX = mainBounds.x + mainBounds.width - FRAME_PAD * 2 + DOCK_GAP + FRAME_PAD;
   const leftX = mainBounds.x - width + FRAME_PAD * 2 - DOCK_GAP - FRAME_PAD;
   const fitsRight = rightX + width <= area.x + area.width + FRAME_PAD;
   const fitsLeft = leftX >= area.x - FRAME_PAD;
 
-  const preferLeft =
-    isMsg && Boolean(commentsWin && !commentsWin.isDestroyed() && state.commentsDocked);
+  const commentsDockedOpen = Boolean(
+    commentsWin && !commentsWin.isDestroyed() && commentsWin.isVisible() && state.commentsDocked
+  );
+  const preferLeft = (isMsg || isYtRecs) && commentsDockedOpen;
 
   let x;
   if (preferLeft) {
@@ -417,6 +601,10 @@ function syncDockedPanels() {
       const target = computeDockedPanelBounds('messages');
       if (target) messagesWin.setBounds(target);
     }
+    if (ytRecsWin && !ytRecsWin.isDestroyed() && state.ytRecsDocked) {
+      const target = computeDockedPanelBounds('ytRecs');
+      if (target) ytRecsWin.setBounds(target);
+    }
   } finally {
     setTimeout(() => {
       isSyncingDock = false;
@@ -430,7 +618,9 @@ function notifyBoundsChanged() {
   win.webContents.send('window:bounds', {
     width: b.width,
     height: b.height,
-    presetId: detectPresetId(b.width)
+    orientation: currentOrientation,
+    presetId: detectPresetId(b.width),
+    presets: activePresets()
   });
 }
 
@@ -450,13 +640,27 @@ function notifyCommentsWindowState() {
 function notifyMessagesWindowState() {
   const payload = {
     open: Boolean(messagesWin && !messagesWin.isDestroyed() && messagesWin.isVisible()),
-    docked: Boolean(state.messagesDocked)
+    docked: Boolean(state.messagesDocked),
+    platform: messagesPlatform
   };
   if (win && !win.isDestroyed()) {
     win.webContents.send('messages:window-state', payload);
   }
   if (messagesWin && !messagesWin.isDestroyed()) {
     messagesWin.webContents.send('messages:window-state', payload);
+  }
+}
+
+function notifyYtRecsWindowState() {
+  const payload = {
+    open: Boolean(ytRecsWin && !ytRecsWin.isDestroyed() && ytRecsWin.isVisible()),
+    docked: Boolean(state.ytRecsDocked)
+  };
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('yt-recs:window-state', payload);
+  }
+  if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+    ytRecsWin.webContents.send('yt-recs:window-state', payload);
   }
 }
 
@@ -580,16 +784,37 @@ async function injectDmEngineIntoAllFrames() {
   }
 }
 
-function ensureDmEngine() {
+function resetDmEngineForAccount() {
+  clearTimeout(businessSuiteCheckTimer);
+  cachedDmConversations.clear();
+  cachedDmStories.length = 0;
+  apiFriendsStories = [];
+  latestDmSnapshot = null;
+  dmLoggedFirstChats = false;
+  dmEngineReady = false;
   if (dmEngineWin && !dmEngineWin.isDestroyed()) {
+    try { dmEngineWin.destroy(); } catch {}
+    dmEngineWin = null;
+  }
+  dmEnginePartition = '';
+}
+
+function ensureDmEngine() {
+  const wantPartition = getActivePartition('tiktok');
+  if (dmEngineWin && !dmEngineWin.isDestroyed() && dmEnginePartition === wantPartition) {
     return dmEngineWin;
+  }
+  if (dmEngineWin && !dmEngineWin.isDestroyed()) {
+    resetDmEngineForAccount();
   }
 
   dmEngineReady = false;
   dmLoggedFirstChats = false;
   allowBusinessSuiteFallback = false;
+  dmEnginePartition = wantPartition;
   clearTimeout(businessSuiteCheckTimer);
-  logDmDebug('engine-create', TIKTOK_MESSAGES_URL);
+  if (wantPartition) ensurePartitionSession(wantPartition);
+  logDmDebug('engine-create', TIKTOK_MESSAGES_URL + (wantPartition ? ' [' + wantPartition + ']' : ''));
 
   dmEngineWin = new BrowserWindow({
     width: 1180,
@@ -599,6 +824,7 @@ function ensureDmEngine() {
     skipTaskbar: true,
     webPreferences: {
       preload: DM_ENGINE_PRELOAD,
+      partition: wantPartition || undefined,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -1332,6 +1558,8 @@ async function refreshFriendsStoriesInBackground(force) {
   let fetcherWin = null;
   try {
     logDmDebug('stories-fetch-start', force ? 'forced' : 'auto');
+    const ttPartition = getActivePartition('tiktok');
+    if (ttPartition) ensurePartitionSession(ttPartition);
     fetcherWin = new BrowserWindow({
       width: 420,
       height: 700,
@@ -1339,6 +1567,7 @@ async function refreshFriendsStoriesInBackground(force) {
       paintWhenInitiallyHidden: true,
       skipTaskbar: true,
       webPreferences: {
+        partition: ttPartition || undefined,
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
@@ -1626,6 +1855,9 @@ function createWindow() {
     if (messagesWin && !messagesWin.isDestroyed() && state.messagesDocked) {
       messagesWin.minimize();
     }
+    if (ytRecsWin && !ytRecsWin.isDestroyed() && state.ytRecsDocked) {
+      ytRecsWin.minimize();
+    }
   });
 
   win.on('restore', () => {
@@ -1634,6 +1866,9 @@ function createWindow() {
     }
     if (messagesWin && !messagesWin.isDestroyed() && state.messagesDocked) {
       if (messagesWin.isMinimized()) messagesWin.restore();
+    }
+    if (ytRecsWin && !ytRecsWin.isDestroyed() && state.ytRecsDocked) {
+      if (ytRecsWin.isMinimized()) ytRecsWin.restore();
     }
     syncDockedPanels();
   });
@@ -1649,9 +1884,17 @@ function createWindow() {
       messagesWin.destroy();
       messagesWin = null;
     }
+    if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+      ytRecsWin.destroy();
+      ytRecsWin = null;
+    }
     if (dmEngineWin && !dmEngineWin.isDestroyed()) {
       dmEngineWin.destroy();
       dmEngineWin = null;
+    }
+    if (ytRecsEngineWin && !ytRecsEngineWin.isDestroyed()) {
+      ytRecsEngineWin.destroy();
+      ytRecsEngineWin = null;
     }
   });
 
@@ -1791,15 +2034,24 @@ function closeCommentsWindow() {
   }
 }
 
-function createOrShowMessagesWindow() {
-  ensureDmEngine();
+function createOrShowMessagesWindow(platform) {
+  if (platform === 'instagram' || platform === 'tiktok') {
+    messagesPlatform = platform;
+  }
+  if (messagesPlatform === 'tiktok') {
+    ensureDmEngine();
+  } else {
+    const igPart = getActivePartition('instagram');
+    if (igPart) ensurePartitionSession(igPart);
+  }
 
   if (messagesWin && !messagesWin.isDestroyed()) {
     if (messagesWin.isMinimized()) messagesWin.restore();
     if (state.messagesDocked) syncDockedPanels();
     messagesWin.show();
     messagesWin.focus();
-    if (latestDmSnapshot) {
+    pushMessagesMode();
+    if (messagesPlatform === 'tiktok' && latestDmSnapshot) {
       messagesWin.webContents.send('messages:snapshot', latestDmSnapshot);
     }
     notifyMessagesWindowState();
@@ -1918,6 +2170,296 @@ function closeMessagesWindow() {
   }
 }
 
+function getMessagesModePayload() {
+  const plat = messagesPlatform === 'instagram' ? 'instagram' : 'tiktok';
+  const acc = getActiveAccount(plat);
+  return {
+    platform: plat,
+    partition: acc && acc.partition ? acc.partition : '',
+    accountLabel: (acc && (acc.handle ? '@' + acc.handle : acc.label)) || 'Основной'
+  };
+}
+
+function pushMessagesMode() {
+  if (messagesWin && !messagesWin.isDestroyed()) {
+    messagesWin.webContents.send('messages:mode', getMessagesModePayload());
+  }
+}
+
+/* ─── Фоновый движок и отдельное окно рекомендаций YouTube ───────── */
+
+function resetYtRecsEngineForAccount() {
+  latestYtRecsEngineSnapshot = null;
+  ytRecsEngineReady = false;
+  ytRecsUsedPopularFallback = false;
+  if (ytRecsEngineWin && !ytRecsEngineWin.isDestroyed()) {
+    try { ytRecsEngineWin.destroy(); } catch {}
+    ytRecsEngineWin = null;
+  }
+  ytRecsEnginePartition = '';
+}
+
+function getYtRecsTargetUrl(tab, query) {
+  if (tab === 'search' && query) {
+    return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(query) + '&hl=ru';
+  }
+  if (tab === 'subscriptions') return YOUTUBE_SUBS_URL;
+  return YOUTUBE_HOME_URL;
+}
+
+function ensureYtRecsEngine(initialUrl) {
+  const wantPartition = getActivePartition('youtube');
+  if (ytRecsEngineWin && !ytRecsEngineWin.isDestroyed() && ytRecsEnginePartition === wantPartition) {
+    return ytRecsEngineWin;
+  }
+  if (ytRecsEngineWin && !ytRecsEngineWin.isDestroyed()) {
+    resetYtRecsEngineForAccount();
+  }
+
+  ytRecsEngineReady = false;
+  ytRecsEnginePartition = wantPartition;
+  if (wantPartition) ensurePartitionSession(wantPartition);
+
+  ytRecsEngineWin = new BrowserWindow({
+    width: 1120,
+    height: 820,
+    show: false,
+    paintWhenInitiallyHidden: true,
+    skipTaskbar: true,
+    webPreferences: {
+      preload: DM_ENGINE_PRELOAD,
+      partition: wantPartition || undefined,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false
+    }
+  });
+
+  ytRecsEngineWin.webContents.setAudioMuted(true);
+  ytRecsEngineWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  const injectYtRecs = async () => {
+    if (!ytRecsEngineWin || ytRecsEngineWin.isDestroyed()) return;
+    try {
+      const snap = await ytRecsEngineWin.webContents.executeJavaScript(YT_RECS_ENGINE.controller, true);
+      ytRecsEngineReady = true;
+      if (snap && typeof snap === 'object') {
+        handleYtRecsEngineSnapshot(snap);
+      }
+    } catch {}
+  };
+
+  ytRecsEngineWin.webContents.on('dom-ready', () => {
+    setTimeout(injectYtRecs, 220);
+  });
+  ytRecsEngineWin.webContents.on('did-finish-load', () => {
+    setTimeout(injectYtRecs, 420);
+  });
+  ytRecsEngineWin.webContents.on('did-navigate-in-page', () => {
+    setTimeout(injectYtRecs, 500);
+  });
+  ytRecsEngineWin.on('closed', () => {
+    ytRecsEngineWin = null;
+    ytRecsEngineReady = false;
+  });
+
+  ytRecsEngineWin
+    .loadURL(initialUrl || getYtRecsTargetUrl(ytRecsActiveTab, ytRecsSearchQuery), { userAgent: CHROME_UA })
+    .catch(() => {});
+
+  return ytRecsEngineWin;
+}
+
+function buildYtRecsSnapshotForUi() {
+  const base = latestYtRecsEngineSnapshot || {
+    tab: 'home',
+    query: ytRecsSearchQuery,
+    loggedIn: null,
+    loading: true,
+    chips: [],
+    activeChip: '',
+    items: []
+  };
+
+  let items = Array.isArray(base.items) ? base.items : [];
+  let loading = Boolean(base.loading);
+  let chips = Array.isArray(base.chips) ? base.chips : [];
+
+  if (ytRecsActiveTab === 'related') {
+    items = Array.isArray(latestYtRelatedItems) ? latestYtRelatedItems : [];
+    loading = items.length === 0 && Boolean(latestYtNowPlaying && latestYtNowPlaying.videoId);
+    chips = [];
+  } else if (ytRecsActiveTab === 'shorts') {
+    const onlyShorts = items.filter((it) => it && it.isShort);
+    items = onlyShorts.length > 0 ? onlyShorts : items;
+    chips = [];
+  }
+
+  const acc = getActiveAccount('youtube');
+  return {
+    tab: ytRecsActiveTab,
+    query: ytRecsSearchQuery,
+    loggedIn: base.loggedIn,
+    loading,
+    chips,
+    activeChip: base.activeChip || '',
+    items,
+    nowPlaying: latestYtNowPlaying,
+    accountLabel: (acc && (acc.handle ? '@' + acc.handle : acc.label)) || 'Основной'
+  };
+}
+
+let ytRecsUsedPopularFallback = false;
+
+function handleYtRecsEngineSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return;
+  // На свежем незалогиненном YouTube главная пустая («Начните смотреть видео...») —
+  // автоматически подгружаем популярные видео, чтобы рекомендации работали сразу даже без входа!
+  if (
+    ytRecsActiveTab === 'home' &&
+    !ytRecsUsedPopularFallback &&
+    snap.loggedIn === false &&
+    snap.isAnonymousEmptyHome &&
+    (!Array.isArray(snap.items) || snap.items.length === 0) &&
+    ytRecsEngineWin &&
+    !ytRecsEngineWin.isDestroyed()
+  ) {
+    ytRecsUsedPopularFallback = true;
+    ytRecsEngineWin
+      .loadURL('https://www.youtube.com/results?search_query=' + encodeURIComponent('популярные видео 2026') + '&hl=ru', {
+        userAgent: CHROME_UA
+      })
+      .catch(() => {});
+    return;
+  }
+  if (snap.loggedIn === true) {
+    ytRecsUsedPopularFallback = false;
+  }
+  latestYtRecsEngineSnapshot = snap;
+  if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+    ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+  }
+}
+
+function createOrShowYtRecsWindow() {
+  ensureYtRecsEngine();
+
+  if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+    if (ytRecsWin.isMinimized()) ytRecsWin.restore();
+    if (state.ytRecsDocked) syncDockedPanels();
+    ytRecsWin.show();
+    ytRecsWin.focus();
+    ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+    notifyYtRecsWindowState();
+    return;
+  }
+
+  const dockedBounds = computeDockedPanelBounds('ytRecs');
+  let startBounds = dockedBounds;
+  if (!state.ytRecsDocked && state.ytRecsBounds && boundsAreVisible(state.ytRecsBounds)) {
+    startBounds = state.ytRecsBounds;
+  } else {
+    state.ytRecsDocked = true;
+  }
+
+  if (!startBounds) {
+    const area = screen.getPrimaryDisplay().workArea;
+    startBounds = {
+      x: Math.round(area.x + 80),
+      y: Math.round(area.y + 80),
+      width: YT_RECS_DEFAULT_WIDTH,
+      height: 680
+    };
+  }
+
+  ytRecsWin = new BrowserWindow({
+    ...startBounds,
+    minWidth: YT_RECS_MIN_WIDTH,
+    minHeight: YT_RECS_MIN_HEIGHT,
+    maxWidth: YT_RECS_MAX_WIDTH,
+    maxHeight: 1140,
+    title: 'Рекомендации YouTube · ' + APP_TITLE,
+    icon: APP_ICON,
+    show: false,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: true,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    backgroundColor: '#00000000',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(APP_DIR, 'youtube-recs-preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: true
+    }
+  });
+
+  ytRecsWin.setMenuBarVisibility(false);
+  ytRecsWin.setAlwaysOnTop(state.alwaysOnTop, 'floating');
+  ytRecsWin.setOpacity(state.opacity);
+  ytRecsWin.loadFile(path.join(APP_DIR, 'youtube-recs.html'));
+
+  const pushInitial = () => {
+    if (!ytRecsWin || ytRecsWin.isDestroyed()) return;
+    notifyYtRecsWindowState();
+    ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+  };
+
+  ytRecsWin.once('ready-to-show', () => {
+    if (!ytRecsWin || ytRecsWin.isDestroyed()) return;
+    if (state.ytRecsDocked) syncDockedPanels();
+    ytRecsWin.show();
+    pushInitial();
+  });
+
+  ytRecsWin.webContents.on('did-finish-load', pushInitial);
+
+  ytRecsWin.on('move', () => {
+    if (isSyncingDock || !ytRecsWin || ytRecsWin.isDestroyed()) return;
+    const ideal = computeDockedPanelBounds('ytRecs');
+    const cur = ytRecsWin.getBounds();
+    if (ideal) {
+      const dist = Math.hypot(cur.x - ideal.x, cur.y - ideal.y);
+      if (state.ytRecsDocked && dist > 32) {
+        state.ytRecsDocked = false;
+        notifyYtRecsWindowState();
+      } else if (!state.ytRecsDocked && dist < 18) {
+        state.ytRecsDocked = true;
+        syncDockedPanels();
+        notifyYtRecsWindowState();
+      }
+    }
+    scheduleSave();
+  });
+
+  ytRecsWin.on('resize', () => {
+    if (isSyncingDock || !ytRecsWin || ytRecsWin.isDestroyed()) return;
+    scheduleSave();
+  });
+
+  ytRecsWin.on('closed', () => {
+    ytRecsWin = null;
+    notifyYtRecsWindowState();
+  });
+
+  ytRecsWin.webContents.setWindowOpenHandler(({ url }) => {
+    openExternal(url);
+    return { action: 'deny' };
+  });
+}
+
+function closeYtRecsWindow() {
+  if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+    ytRecsWin.close();
+  }
+}
+
 function openExternal(url) {
   try {
     const parsed = new URL(url);
@@ -1938,6 +2480,52 @@ function isTikTokUrl(url) {
   } catch {
     return false;
   }
+}
+
+function isInstagramUrl(url) {
+  try {
+    const parsed = new URL(url);
+    const h = parsed.hostname.toLowerCase();
+    return (
+      parsed.protocol === 'https:' &&
+      (h === 'instagram.com' ||
+        h.endsWith('.instagram.com') ||
+        h === 'facebook.com' ||
+        h.endsWith('.facebook.com') ||
+        h === 'meta.com' ||
+        h.endsWith('.meta.com'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isInstagramMediaUrl(url) {
+  return isInstagramUrl(url) && /\/(?:reel|reels|p|tv)\/[A-Za-z0-9_-]+/.test(String(url));
+}
+
+function isYouTubeUrl(url) {
+  try {
+    const parsed = new URL(url);
+    const h = parsed.hostname.toLowerCase();
+    return (
+      parsed.protocol === 'https:' &&
+      (h === 'youtube.com' ||
+        h.endsWith('.youtube.com') ||
+        h === 'youtu.be' ||
+        h === 'accounts.google.com' ||
+        h === 'myaccount.google.com' ||
+        h === 'consent.google.com' ||
+        h === 'gds.google.com' ||
+        h.endsWith('.google.com'))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedInAppUrl(url) {
+  return isTikTokUrl(url) || isInstagramUrl(url) || isYouTubeUrl(url);
 }
 
 function isTikTokVideoUrl(url) {
@@ -1968,6 +2556,10 @@ function resolveTargetGuest(webContentsId) {
 function setupGuestWebContents() {
   app.on('web-contents-created', (_event, contents) => {
     if (contents.getType() !== 'webview') return;
+
+    if (contents.session) {
+      configureSession(contents.session);
+    }
 
     const isMessagesWebview = Boolean(
       messagesWin &&
@@ -2015,10 +2607,14 @@ function setupGuestWebContents() {
     };
 
     contents.setWindowOpenHandler(({ url }) => {
-      if (isMessagesWebview && isTikTokVideoUrl(url)) {
+      if (isMessagesWebview && (isTikTokVideoUrl(url) || isInstagramMediaUrl(url))) {
         if (win && !win.isDestroyed()) {
           win.show();
-          win.webContents.send('messages:open-video', { url, chatName: 'Чат' });
+          win.webContents.send('messages:open-video', {
+            url,
+            platform: isInstagramMediaUrl(url) ? 'instagram' : 'tiktok',
+            chatName: isInstagramMediaUrl(url) ? 'Direct' : 'Чат'
+          });
         }
         return { action: 'deny' };
       }
@@ -2042,11 +2638,15 @@ function setupGuestWebContents() {
     });
 
     contents.on('will-navigate', (event, url) => {
-      if (isMessagesWebview && isTikTokVideoUrl(url)) {
+      if (isMessagesWebview && (isTikTokVideoUrl(url) || isInstagramMediaUrl(url))) {
         event.preventDefault();
         if (win && !win.isDestroyed()) {
           win.show();
-          win.webContents.send('messages:open-video', { url, chatName: 'Чат' });
+          win.webContents.send('messages:open-video', {
+            url,
+            platform: isInstagramMediaUrl(url) ? 'instagram' : 'tiktok',
+            chatName: isInstagramMediaUrl(url) ? 'Direct' : 'Чат'
+          });
         }
         return;
       }
@@ -2055,7 +2655,7 @@ function setupGuestWebContents() {
         notifyLiveBlocked(url, false);
         return;
       }
-      if (!isTikTokUrl(url)) {
+      if (!isAllowedInAppUrl(url)) {
         event.preventDefault();
         openExternal(url);
       }
@@ -2093,14 +2693,73 @@ function broadcastState() {
   }
 }
 
+function setMainOrientation(nextOrientation) {
+  if (!win || win.isDestroyed()) return null;
+  const want = nextOrientation === 'landscape' ? 'landscape' : 'portrait';
+  if (want === currentOrientation) {
+    return { orientation: currentOrientation, presetId: detectPresetId(win.getBounds().width) };
+  }
+
+  const current = win.getBounds();
+  if (currentOrientation === 'landscape') {
+    state.landscapeBounds = { x: current.x, y: current.y, width: current.width, height: current.height };
+  } else {
+    state.bounds = { x: current.x, y: current.y, width: current.width, height: current.height };
+  }
+
+  currentOrientation = want;
+  const display = screen.getDisplayMatching(current);
+  const area = display.workArea;
+  const saved = want === 'landscape' ? state.landscapeBounds : state.bounds;
+  const fallbackPreset = want === 'landscape' ? LANDSCAPE_SIZE_PRESETS[2] : SIZE_PRESETS[2];
+
+  const minW = want === 'landscape' ? LANDSCAPE_MIN_WIDTH : MIN_WIDTH;
+  const minH = want === 'landscape' ? MIN_HEIGHT : PORTRAIT_MIN_HEIGHT;
+  const targetW = clamp(
+    saved ? saved.width : fallbackPreset.width,
+    minW,
+    Math.min(MAX_WIDTH, area.width - 20)
+  );
+  const targetH = clamp(
+    saved ? saved.height : fallbackPreset.height,
+    minH,
+    Math.min(MAX_HEIGHT, area.height - 20)
+  );
+
+  const centerX = current.x + current.width / 2;
+  const centerY = current.y + current.height / 2;
+  const x = clamp(
+    Math.round(centerX - targetW / 2),
+    area.x - FRAME_PAD,
+    area.x + area.width - targetW + FRAME_PAD
+  );
+  const y = clamp(
+    Math.round(centerY - targetH / 2),
+    area.y - FRAME_PAD,
+    area.y + area.height - targetH + FRAME_PAD
+  );
+
+  animateMainBounds({ x, y, width: targetW, height: targetH }, 200);
+  scheduleSave();
+  return {
+    orientation: currentOrientation,
+    width: targetW - FRAME_PAD * 2,
+    height: targetH - FRAME_PAD * 2,
+    presetId: detectPresetId(targetW),
+    presets: activePresets()
+  };
+}
+
 function applyMainPreset(preset) {
   if (!win || win.isDestroyed() || !preset) return null;
   const current = win.getBounds();
   const display = screen.getDisplayMatching(current);
   const area = display.workArea;
 
-  const width = clamp(preset.width, MIN_WIDTH, area.width - 20);
-  const height = clamp(preset.height, MIN_HEIGHT, area.height - 20);
+  const minW = currentOrientation === 'landscape' ? LANDSCAPE_MIN_WIDTH : MIN_WIDTH;
+  const minH = currentOrientation === 'landscape' ? MIN_HEIGHT : PORTRAIT_MIN_HEIGHT;
+  const width = clamp(preset.width, minW, area.width - 20);
+  const height = clamp(preset.height, minH, area.height - 20);
 
   const centerX = current.x + current.width / 2;
   const centerY = current.y + current.height / 2;
@@ -2127,6 +2786,7 @@ function applyMainPreset(preset) {
 function getResizeTargetWin(target) {
   if (target === 'comments') return commentsWin;
   if (target === 'messages') return messagesWin;
+  if (target === 'ytRecs') return ytRecsWin;
   return win;
 }
 
@@ -2155,9 +2815,28 @@ function handleResizeMove(target, freeAspect) {
 
   const isMain = target === 'main';
   const isMsg = target === 'messages';
-  const minW = isMain ? MIN_WIDTH : isMsg ? MESSAGES_MIN_WIDTH : COMMENTS_MIN_WIDTH;
-  const minH = isMain ? MIN_HEIGHT : isMsg ? MESSAGES_MIN_HEIGHT : COMMENTS_MIN_HEIGHT;
-  const maxW = isMain ? MAX_WIDTH : isMsg ? MESSAGES_MAX_WIDTH : 540;
+  const isYtRecs = target === 'ytRecs';
+  const minW = isMain
+    ? (currentOrientation === 'landscape' ? LANDSCAPE_MIN_WIDTH : MIN_WIDTH)
+    : isMsg
+      ? MESSAGES_MIN_WIDTH
+      : isYtRecs
+        ? YT_RECS_MIN_WIDTH
+        : COMMENTS_MIN_WIDTH;
+  const minH = isMain
+    ? (currentOrientation === 'landscape' ? MIN_HEIGHT : PORTRAIT_MIN_HEIGHT)
+    : isMsg
+      ? MESSAGES_MIN_HEIGHT
+      : isYtRecs
+        ? YT_RECS_MIN_HEIGHT
+        : COMMENTS_MIN_HEIGHT;
+  const maxW = isMain
+    ? MAX_WIDTH
+    : isMsg
+      ? MESSAGES_MAX_WIDTH
+      : isYtRecs
+        ? YT_RECS_MAX_WIDTH
+        : 540;
   const maxH = isMain ? MAX_HEIGHT : 1140;
 
   let x = sb.x;
@@ -2173,8 +2852,11 @@ function handleResizeMove(target, freeAspect) {
 
   if (isMain && isCorner && !freeAspect) {
     const startInnerW = Math.max(120, sb.width - FRAME_PAD * 2);
-    const startInnerH = Math.max(200, sb.height - FRAME_PAD * 2);
-    const aspect = clamp(startInnerW / startInnerH, 0.48, 0.68) || DEFAULT_ASPECT;
+    const startInnerH = Math.max(180, sb.height - FRAME_PAD * 2);
+    const aspect =
+      currentOrientation === 'landscape'
+        ? clamp(startInnerW / startInnerH, 1.35, 2.0) || LANDSCAPE_ASPECT
+        : clamp(startInnerW / startInnerH, 0.48, 0.68) || DEFAULT_ASPECT;
 
     const deltaW = hasE ? dx : -dx;
     const deltaH = hasS ? dy : -dy;
@@ -2237,6 +2919,12 @@ function setupIpc() {
     if (!patch || typeof patch !== 'object') return publicState();
 
     const next = { ...state };
+    if ('activePlatform' in patch && PLATFORMS.includes(patch.activePlatform)) {
+      next.activePlatform = patch.activePlatform;
+    }
+    if ('instagramSection' in patch) next.instagramSection = patch.instagramSection;
+    if ('youtubeSection' in patch) next.youtubeSection = patch.youtubeSection;
+    if ('autoLandscapeYoutube' in patch) next.autoLandscapeYoutube = !!patch.autoLandscapeYoutube;
     if ('alwaysOnTop' in patch) next.alwaysOnTop = !!patch.alwaysOnTop;
     if ('opacity' in patch) next.opacity = Number(patch.opacity);
     if ('zoom' in patch) next.zoom = Number(patch.zoom);
@@ -2260,6 +2948,9 @@ function setupIpc() {
       if (messagesWin && !messagesWin.isDestroyed()) {
         messagesWin.setAlwaysOnTop(state.alwaysOnTop, 'floating');
       }
+      if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+        ytRecsWin.setAlwaysOnTop(state.alwaysOnTop, 'floating');
+      }
     }
     if ('opacity' in patch) {
       win.setOpacity(state.opacity);
@@ -2269,10 +2960,155 @@ function setupIpc() {
       if (messagesWin && !messagesWin.isDestroyed()) {
         messagesWin.setOpacity(state.opacity);
       }
+      if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+        ytRecsWin.setOpacity(state.opacity);
+      }
     }
 
     scheduleSave();
     return publicState();
+  });
+
+  /* ─── Мультиаккаунт и сессии (TikTok, Instagram, YouTube) ───────── */
+
+  ipcMain.handle('session:prepare-partition', (_event, partition) => {
+    ensurePartitionSession(partition || '');
+    return true;
+  });
+
+  ipcMain.handle('accounts:add', (_event, payload) => {
+    const plat = payload && PLATFORMS.includes(payload.platform) ? payload.platform : state.activePlatform;
+    const list = Array.isArray(state.accounts[plat]) ? [...state.accounts[plat]] : [];
+    if (list.length >= 12) return { ok: false, reason: 'limit', state: publicState() };
+
+    const id = 'acc_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const num = list.length + 1;
+    const rawLabel = payload && typeof payload.label === 'string' ? payload.label.trim() : '';
+    const label = (rawLabel || 'Аккаунт ' + num).slice(0, 40);
+    const partition = 'persist:sf_' + plat + '_' + id;
+
+    ensurePartitionSession(partition);
+    const created = { id, label, handle: '', avatar: '', partition };
+    list.push(created);
+    state.accounts[plat] = list;
+    state.activeAccountId[plat] = id;
+
+    if (plat === 'tiktok') {
+      resetDmEngineForAccount();
+      if (messagesWin && !messagesWin.isDestroyed()) pushMessagesMode();
+    } else if (plat === 'instagram') {
+      if (messagesWin && !messagesWin.isDestroyed()) pushMessagesMode();
+    } else if (plat === 'youtube') {
+      resetYtRecsEngineForAccount();
+      if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+        ensureYtRecsEngine();
+        ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+      }
+    }
+
+    scheduleSave();
+    broadcastState();
+    return { ok: true, account: created, state: publicState() };
+  });
+
+  ipcMain.handle('accounts:switch', (_event, payload) => {
+    const plat = payload && PLATFORMS.includes(payload.platform) ? payload.platform : state.activePlatform;
+    const accountId = payload && payload.accountId ? String(payload.accountId) : 'default';
+    const list = state.accounts[plat] || [];
+    const target = list.find((a) => a.id === accountId);
+    if (!target) return { ok: false, state: publicState() };
+
+    if (target.partition) ensurePartitionSession(target.partition);
+    const changed = state.activeAccountId[plat] !== target.id;
+    state.activeAccountId[plat] = target.id;
+
+    if (changed) {
+      if (plat === 'tiktok') {
+        resetDmEngineForAccount();
+        if (messagesWin && !messagesWin.isDestroyed()) {
+          pushMessagesMode();
+          if (messagesPlatform === 'tiktok') ensureDmEngine();
+        }
+      } else if (plat === 'instagram') {
+        if (messagesWin && !messagesWin.isDestroyed()) pushMessagesMode();
+      } else if (plat === 'youtube') {
+        resetYtRecsEngineForAccount();
+        latestYtRelatedItems = [];
+        if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+          ensureYtRecsEngine();
+          ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+        }
+      }
+    }
+
+    scheduleSave();
+    broadcastState();
+    return { ok: true, account: target, state: publicState() };
+  });
+
+  ipcMain.handle('accounts:rename', (_event, payload) => {
+    const plat = payload && PLATFORMS.includes(payload.platform) ? payload.platform : state.activePlatform;
+    const accountId = payload && payload.accountId ? String(payload.accountId) : '';
+    const label = payload && typeof payload.label === 'string' ? payload.label.trim().slice(0, 40) : '';
+    if (!accountId || !label) return { ok: false, state: publicState() };
+    const target = (state.accounts[plat] || []).find((a) => a.id === accountId);
+    if (!target) return { ok: false, state: publicState() };
+    target.label = label;
+    scheduleSave();
+    broadcastState();
+    return { ok: true, state: publicState() };
+  });
+
+  ipcMain.handle('accounts:remove', async (_event, payload) => {
+    const plat = payload && PLATFORMS.includes(payload.platform) ? payload.platform : state.activePlatform;
+    const accountId = payload && payload.accountId ? String(payload.accountId) : '';
+    if (!accountId || accountId === 'default') return { ok: false, state: publicState() };
+    const list = state.accounts[plat] || [];
+    const target = list.find((a) => a.id === accountId);
+    if (!target) return { ok: false, state: publicState() };
+
+    state.accounts[plat] = list.filter((a) => a.id !== accountId);
+    if (state.activeAccountId[plat] === accountId) {
+      state.activeAccountId[plat] = 'default';
+      if (plat === 'tiktok') resetDmEngineForAccount();
+      if (plat === 'youtube') resetYtRecsEngineForAccount();
+    }
+
+    if (target.partition) {
+      try {
+        const ses = session.fromPartition(target.partition);
+        await ses.clearStorageData();
+      } catch {}
+    }
+
+    scheduleSave();
+    broadcastState();
+    return { ok: true, state: publicState() };
+  });
+
+  ipcMain.on('accounts:update-meta', (_event, payload) => {
+    if (!payload || typeof payload !== 'object') return;
+    const plat = PLATFORMS.includes(payload.platform) ? payload.platform : null;
+    if (!plat) return;
+    const accountId = String(payload.accountId || state.activeAccountId[plat] || 'default');
+    const target = (state.accounts[plat] || []).find((a) => a.id === accountId);
+    if (!target) return;
+
+    const handle = String(payload.handle || '').replace(/^@/, '').trim().slice(0, 60);
+    const avatar = typeof payload.avatar === 'string' ? payload.avatar.slice(0, 600) : '';
+    let dirty = false;
+    if (handle && target.handle !== handle) {
+      target.handle = handle;
+      dirty = true;
+    }
+    if (avatar && target.avatar !== avatar) {
+      target.avatar = avatar;
+      dirty = true;
+    }
+    if (dirty) {
+      scheduleSave();
+      broadcastState();
+    }
   });
 
   ipcMain.handle('contacts:record-recent', (_event, contacts) => {
@@ -2341,6 +3177,20 @@ function setupIpc() {
     }
   });
 
+  ipcMain.handle('webview:trusted-insert-text', async (event, payload) => {
+    if (!win || event.sender !== win.webContents) return false;
+    const target = resolveTargetGuest(payload && payload.webContentsId);
+    const text = String((payload && payload.text) || '');
+    if (!target || !text) return false;
+    try {
+      try { target.focus(); } catch {}
+      await target.insertText(text);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
   ipcMain.handle('webview:activate', async (event, payload) => {
     if (!win || event.sender !== win.webContents) return false;
     const target = resolveTargetGuest(payload && payload.webContentsId);
@@ -2359,19 +3209,24 @@ function setupIpc() {
     }
   });
 
+  ipcMain.handle('window:set-orientation', (event, orientation) => {
+    if (!win || event.sender !== win.webContents) return null;
+    return setMainOrientation(orientation);
+  });
+
   ipcMain.handle('window:cycle-size', (event) => {
     if (!win || event.sender !== win.webContents) return null;
 
     const current = win.getBounds();
     const display = screen.getDisplayMatching(current);
     const area = display.workArea;
-    const presets = SIZE_PRESETS.filter(
+    const presets = activePresets().filter(
       (preset) => preset.width <= area.width - 20 && preset.height <= area.height - 20
     );
     if (!presets.length) return null;
 
     let index = presets.findIndex(
-      (preset) => Math.abs(preset.width - current.width) < 20
+      (preset) => Math.abs(preset.width - current.width) < 26
     );
     const next = presets[(index + 1) % presets.length];
     return applyMainPreset(next);
@@ -2379,7 +3234,7 @@ function setupIpc() {
 
   ipcMain.handle('window:set-preset', (event, presetId) => {
     if (!win || event.sender !== win.webContents) return null;
-    const preset = SIZE_PRESETS.find((p) => p.id === presetId);
+    const preset = activePresets().find((p) => p.id === presetId);
     if (!preset) return null;
     return applyMainPreset(preset);
   });
@@ -2395,16 +3250,21 @@ function setupIpc() {
 
     const innerW = current.width - FRAME_PAD * 2;
     const innerH = current.height - FRAME_PAD * 2;
-    const aspect = clamp(innerW / Math.max(1, innerH), 0.48, 0.68) || DEFAULT_ASPECT;
+    const isLand = currentOrientation === 'landscape';
+    const aspect = isLand
+      ? clamp(innerW / Math.max(1, innerH), 1.35, 2.0) || LANDSCAPE_ASPECT
+      : clamp(innerW / Math.max(1, innerH), 0.48, 0.68) || DEFAULT_ASPECT;
+    const minW = isLand ? LANDSCAPE_MIN_WIDTH : MIN_WIDTH;
+    const minH = isLand ? MIN_HEIGHT : PORTRAIT_MIN_HEIGHT;
 
     const nextInnerW = clamp(
-      Math.round(innerW + steps * 26),
-      MIN_WIDTH - FRAME_PAD * 2,
+      Math.round(innerW + steps * (isLand ? 38 : 26)),
+      minW - FRAME_PAD * 2,
       Math.min(MAX_WIDTH - FRAME_PAD * 2, area.width - 36)
     );
     const nextInnerH = clamp(
       Math.round(nextInnerW / aspect),
-      MIN_HEIGHT - FRAME_PAD * 2,
+      minH - FRAME_PAD * 2,
       Math.min(MAX_HEIGHT - FRAME_PAD * 2, area.height - 36)
     );
 
@@ -2604,6 +3464,8 @@ function setupIpc() {
     if (!payload || typeof payload !== 'object') return;
     if (payload.type === 'dm-snapshot' && payload.data) {
       handleDmSnapshot(payload.data);
+    } else if (payload.type === 'yt-recs-snapshot' && payload.data) {
+      handleYtRecsEngineSnapshot(payload.data);
     }
   });
 
@@ -2624,18 +3486,23 @@ function setupIpc() {
     return sendTextToDmContacts(payload.contacts, text);
   });
 
-  ipcMain.handle('messages:toggle', () => {
+  ipcMain.handle('messages:toggle', (_event, platform) => {
+    const reqPlat = platform === 'instagram' ? 'instagram' : platform === 'tiktok' ? 'tiktok' : messagesPlatform;
     if (messagesWin && !messagesWin.isDestroyed() && messagesWin.isVisible()) {
+      if (reqPlat !== messagesPlatform) {
+        createOrShowMessagesWindow(reqPlat);
+        return { open: true, docked: state.messagesDocked, platform: messagesPlatform };
+      }
       closeMessagesWindow();
-      return { open: false, docked: state.messagesDocked };
+      return { open: false, docked: state.messagesDocked, platform: messagesPlatform };
     }
-    createOrShowMessagesWindow();
-    return { open: true, docked: state.messagesDocked };
+    createOrShowMessagesWindow(reqPlat);
+    return { open: true, docked: state.messagesDocked, platform: messagesPlatform };
   });
 
-  ipcMain.handle('messages:open', () => {
-    createOrShowMessagesWindow();
-    return { open: true, docked: state.messagesDocked };
+  ipcMain.handle('messages:open', (_event, platform) => {
+    createOrShowMessagesWindow(platform || messagesPlatform);
+    return { open: true, docked: state.messagesDocked, platform: messagesPlatform };
   });
 
   ipcMain.on('messages:close', () => closeMessagesWindow());
@@ -2688,6 +3555,7 @@ function setupIpc() {
       : { loggedIn: true, loading: true, conversations: [], stories: mergeAllRealStories([]), messages: [], unreadTotal: 0 };
     return {
       docked: state.messagesDocked,
+      mode: getMessagesModePayload(),
       snapshot: snap
     };
   });
@@ -2781,7 +3649,190 @@ function setupIpc() {
     if (win && !win.isDestroyed()) {
       win.show();
       win.focus();
-      win.webContents.send('messages:open-login');
+      win.webContents.send('messages:open-login', messagesPlatform);
+    }
+  });
+
+  /* ─── Отдельное окно рекомендаций YouTube ───────────────────────── */
+
+  ipcMain.handle('yt-recs:warm', () => {
+    ensureYtRecsEngine();
+    return true;
+  });
+
+  ipcMain.handle('yt-recs:toggle', () => {
+    if (ytRecsWin && !ytRecsWin.isDestroyed() && ytRecsWin.isVisible()) {
+      closeYtRecsWindow();
+      return { open: false, docked: state.ytRecsDocked };
+    }
+    createOrShowYtRecsWindow();
+    return { open: true, docked: state.ytRecsDocked };
+  });
+
+  ipcMain.handle('yt-recs:open', () => {
+    createOrShowYtRecsWindow();
+    return { open: true, docked: state.ytRecsDocked };
+  });
+
+  ipcMain.on('yt-recs:close', () => closeYtRecsWindow());
+
+  ipcMain.handle('yt-recs:toggle-dock', () => {
+    state.ytRecsDocked = !state.ytRecsDocked;
+    if (state.ytRecsDocked) syncDockedPanels();
+    scheduleSave();
+    notifyYtRecsWindowState();
+    return { docked: state.ytRecsDocked };
+  });
+
+  ipcMain.handle('yt-recs:get-initial', () => {
+    ensureYtRecsEngine();
+    return {
+      docked: state.ytRecsDocked,
+      snapshot: buildYtRecsSnapshotForUi()
+    };
+  });
+
+  ipcMain.handle('yt-recs:refresh', async () => {
+    if (ytRecsActiveTab === 'related') {
+      if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+        ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+      }
+      return true;
+    }
+    const url = getYtRecsTargetUrl(ytRecsActiveTab, ytRecsSearchQuery);
+    ensureYtRecsEngine(url);
+    if (ytRecsEngineWin && !ytRecsEngineWin.isDestroyed()) {
+      latestYtRecsEngineSnapshot = {
+        ...(latestYtRecsEngineSnapshot || {}),
+        loading: true,
+        items: []
+      };
+      if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+        ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+      }
+      ytRecsEngineWin.loadURL(url, { userAgent: CHROME_UA }).catch(() => {});
+    }
+    return true;
+  });
+
+  ipcMain.handle('yt-recs:switch-tab', async (_event, tab) => {
+    const allowed = new Set(['home', 'related', 'shorts', 'subscriptions', 'search']);
+    const nextTab = allowed.has(tab) ? tab : 'home';
+    ytRecsActiveTab = nextTab;
+    if (nextTab === 'related') {
+      if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+        ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+      }
+      return true;
+    }
+    const targetUrl = getYtRecsTargetUrl(nextTab, ytRecsSearchQuery);
+    ensureYtRecsEngine(targetUrl);
+    if (ytRecsEngineWin && !ytRecsEngineWin.isDestroyed()) {
+      const curUrl = ytRecsEngineWin.webContents.getURL() || '';
+      const needNav =
+        (nextTab === 'subscriptions' && !curUrl.includes('/feed/subscriptions')) ||
+        (nextTab === 'home' && (curUrl.includes('/feed/subscriptions') || curUrl.includes('/results'))) ||
+        (nextTab === 'shorts' && curUrl.includes('/results'));
+      if (needNav) {
+        latestYtRecsEngineSnapshot = {
+          ...(latestYtRecsEngineSnapshot || {}),
+          loading: true,
+          items: []
+        };
+        if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+          ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+        }
+        ytRecsEngineWin.loadURL(targetUrl, { userAgent: CHROME_UA }).catch(() => {});
+      } else {
+        if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+          ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+        }
+      }
+    }
+    return true;
+  });
+
+  ipcMain.handle('yt-recs:search', async (_event, query) => {
+    const q = String(query || '').trim();
+    ytRecsSearchQuery = q;
+    ytRecsActiveTab = q ? 'search' : 'home';
+    const url = getYtRecsTargetUrl(ytRecsActiveTab, q);
+    ensureYtRecsEngine(url);
+    latestYtRecsEngineSnapshot = {
+      ...(latestYtRecsEngineSnapshot || {}),
+      tab: ytRecsActiveTab,
+      query: q,
+      loading: true,
+      items: []
+    };
+    if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+      ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+    }
+    if (ytRecsEngineWin && !ytRecsEngineWin.isDestroyed()) {
+      ytRecsEngineWin.loadURL(url, { userAgent: CHROME_UA }).catch(() => {});
+    }
+    return true;
+  });
+
+  ipcMain.handle('yt-recs:select-chip', async (_event, label) => {
+    ensureYtRecsEngine();
+    if (!ytRecsEngineWin || ytRecsEngineWin.isDestroyed()) return false;
+    try {
+      return await ytRecsEngineWin.webContents.executeJavaScript(
+        'window.__SF_YT_RECS__ ? window.__SF_YT_RECS__.selectChip(' + JSON.stringify(String(label || '')) + ') : false',
+        true
+      );
+    } catch {
+      return false;
+    }
+  });
+
+  ipcMain.handle('yt-recs:load-more', async () => {
+    ensureYtRecsEngine();
+    if (!ytRecsEngineWin || ytRecsEngineWin.isDestroyed()) return false;
+    try {
+      return await ytRecsEngineWin.webContents.executeJavaScript(
+        'window.__SF_YT_RECS__ ? window.__SF_YT_RECS__.loadMore() : false',
+        true
+      );
+    } catch {
+      return false;
+    }
+  });
+
+  ipcMain.handle('yt-recs:play-video', (_event, item) => {
+    if (!item || !item.url || !win || win.isDestroyed()) return false;
+    win.show();
+    win.webContents.send('yt-recs:play-video', item);
+    return true;
+  });
+
+  ipcMain.on('yt-recs:related-from-player', (_event, payload) => {
+    if (!payload || !Array.isArray(payload.items)) return;
+    latestYtRelatedItems = payload.items.slice(0, 40);
+    if (ytRecsWin && !ytRecsWin.isDestroyed() && ytRecsActiveTab === 'related') {
+      ytRecsWin.webContents.send('yt-recs:snapshot', buildYtRecsSnapshotForUi());
+    }
+  });
+
+  ipcMain.on('yt-recs:now-playing', (_event, info) => {
+    if (!info || typeof info !== 'object') return;
+    latestYtNowPlaying = {
+      videoId: String(info.videoId || ''),
+      title: String(info.title || ''),
+      channel: String(info.channel || ''),
+      isShort: Boolean(info.isShort)
+    };
+    if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+      ytRecsWin.webContents.send('yt-recs:now-playing', latestYtNowPlaying);
+    }
+  });
+
+  ipcMain.on('yt-recs:open-login', () => {
+    if (win && !win.isDestroyed()) {
+      win.show();
+      win.focus();
+      win.webContents.send('yt-recs:open-login');
     }
   });
 }
@@ -2797,6 +3848,9 @@ function registerShortcuts() {
     if (messagesWin && !messagesWin.isDestroyed()) {
       messagesWin.setAlwaysOnTop(state.alwaysOnTop, 'floating');
     }
+    if (ytRecsWin && !ytRecsWin.isDestroyed()) {
+      ytRecsWin.setAlwaysOnTop(state.alwaysOnTop, 'floating');
+    }
     scheduleSave();
     broadcastState();
   };
@@ -2807,12 +3861,14 @@ function registerShortcuts() {
       win.hide();
       if (commentsWin && !commentsWin.isDestroyed()) commentsWin.hide();
       if (messagesWin && !messagesWin.isDestroyed()) messagesWin.hide();
+      if (ytRecsWin && !ytRecsWin.isDestroyed()) ytRecsWin.hide();
     } else {
       win.show();
       win.focus();
       syncDockedPanels();
       if (commentsWin && !commentsWin.isDestroyed()) commentsWin.showInactive();
       if (messagesWin && !messagesWin.isDestroyed()) messagesWin.showInactive();
+      if (ytRecsWin && !ytRecsWin.isDestroyed()) ytRecsWin.showInactive();
     }
   };
 
@@ -2824,9 +3880,32 @@ function registerShortcuts() {
   }
 }
 
-function setupSession() {
-  const ses = session.defaultSession;
-  ses.setUserAgent(CHROME_UA);
+function configureSession(ses) {
+  if (!ses || configuredSessions.has(ses)) return ses;
+  configuredSessions.add(ses);
+
+  try {
+    ses.setUserAgent(CHROME_UA);
+  } catch {}
+
+  // Убираем метку Electron / Social Float из Sec-CH-UA, чтобы Google/YouTube и Instagram не блокировали вход
+  try {
+    const chromeMajor = String(process.versions.chrome || '134').split('.')[0];
+    const cleanChUa =
+      '"Chromium";v="' + chromeMajor + '", "Not:A-Brand";v="24", "Google Chrome";v="' + chromeMajor + '"';
+    ses.webRequest.onBeforeSendHeaders((details, callback) => {
+      const headers = details.requestHeaders || {};
+      for (const key of Object.keys(headers)) {
+        const lower = key.toLowerCase();
+        if (lower === 'sec-ch-ua') headers[key] = cleanChUa;
+        else if (lower === 'sec-ch-ua-full-version-list') {
+          headers[key] =
+            '"Chromium";v="' + process.versions.chrome + '", "Not:A-Brand";v="24.0.0.0", "Google Chrome";v="' + process.versions.chrome + '"';
+        }
+      }
+      callback({ requestHeaders: headers });
+    });
+  } catch {}
 
   const allowed = new Set(['fullscreen', 'clipboard-sanitized-write']);
   ses.setPermissionRequestHandler((_webContents, permission, callback) => {
@@ -2835,6 +3914,24 @@ function setupSession() {
   ses.setPermissionCheckHandler((_webContents, permission) => {
     return allowed.has(permission);
   });
+  return ses;
+}
+
+function ensurePartitionSession(partition) {
+  const ses = partition ? session.fromPartition(String(partition)) : session.defaultSession;
+  return configureSession(ses);
+}
+
+function setupSession() {
+  configureSession(session.defaultSession);
+  if (state && state.accounts) {
+    for (const plat of PLATFORMS) {
+      const list = state.accounts[plat] || [];
+      for (const acc of list) {
+        if (acc && acc.partition) ensurePartitionSession(acc.partition);
+      }
+    }
+  }
 }
 
 app.on('second-instance', () => {

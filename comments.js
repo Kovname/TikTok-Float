@@ -16,6 +16,7 @@ const els = {
   loadMoreBtn: $('loadMoreBtn'),
   scrollSentinel: $('scrollSentinel'),
   loginBanner: $('loginBanner'),
+  loginBannerText: $('loginBannerText'),
   openLoginBtn: $('openLoginBtn'),
   replyBar: $('replyBar'),
   replyText: $('replyText'),
@@ -118,7 +119,8 @@ function bindHeaderControls() {
   });
   els.openLoginBtn.addEventListener('click', () => {
     window.commentsApi.sendAction({ type: 'openLogin' });
-    toast('Отсканируй QR-код в основном окне');
+    const plat = (currentData && currentData.platform) || 'tiktok';
+    toast(plat === 'tiktok' ? 'Отсканируй QR-код в основном окне' : 'Выполни вход в основном окне');
   });
   els.loadMoreBtn.addEventListener('click', () => triggerLoadMore(true));
 
@@ -383,7 +385,9 @@ function handleIncomingData(payload) {
       toast('Комментарий отправлен');
     } else if (res.loginRequired) {
       els.loginBanner.classList.remove('hidden');
-      toast('Нужен вход в аккаунт TikTok');
+      const platNames = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube' };
+      const pName = platNames[(currentData && currentData.platform) || 'tiktok'] || 'аккаунт';
+      toast('Нужен вход в ' + pName);
     } else {
       toast('Не удалось отправить комментарий');
     }
@@ -432,11 +436,23 @@ function handleIncomingData(payload) {
   if (els.totalBadge.textContent !== totalText) {
     els.totalBadge.textContent = totalText;
   }
-  const author = payload.authorHandle ? '@' + payload.authorHandle : payload.authorName || 'TikTok';
+  const platLabels = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube' };
+  const curPlat = (payload.platform && platLabels[payload.platform]) ? payload.platform : 'tiktok';
+  const curPlatName = platLabels[curPlat];
+  const author = payload.authorHandle
+    ? '@' + String(payload.authorHandle).replace(/^@/, '')
+    : payload.authorName || curPlatName;
   const desc = payload.desc ? ' · ' + payload.desc : '';
-  const ctxText = author + desc;
+  const ctxText = curPlatName + ' · ' + author + desc;
   if (els.videoContext.textContent !== ctxText) {
     els.videoContext.textContent = ctxText;
+  }
+
+  if (els.loginBannerText) {
+    els.loginBannerText.textContent = 'Для отправки нужен вход в ' + curPlatName;
+  }
+  if (els.openLoginBtn) {
+    els.openLoginBtn.textContent = curPlat === 'tiktok' ? 'Войти по QR' : 'Войти';
   }
 
   if (payload.loggedIn === false) {
