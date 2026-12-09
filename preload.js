@@ -62,6 +62,13 @@ contextBridge.exposeInMainWorld('appApi', {
   pushYtRelated: (payload) => ipcRenderer.send('yt-recs:related-from-player', payload),
   pushYtNowPlaying: (info) => ipcRenderer.send('yt-recs:now-playing', info),
 
+  // Расширения и блокировка рекламы (AdGuard + SponsorBlock)
+  setAdGuardEnabled: (enabled) => ipcRenderer.invoke('adguard:update-settings', { enabled: Boolean(enabled) }),
+  openAdGuardSettings: () => ipcRenderer.invoke('adguard:open-settings'),
+  setSponsorBlockEnabled: (enabled) => ipcRenderer.invoke('sponsorblock:set-enabled', Boolean(enabled)),
+  openSponsorBlockSettings: () => ipcRenderer.invoke('sponsorblock:open-settings'),
+  openAuthLogin: (platform) => ipcRenderer.invoke('auth:open-login', platform),
+
   onStateChanged: (callback) => {
     ipcRenderer.on('state:changed', (_event, next) => callback(next));
   },
@@ -97,6 +104,9 @@ contextBridge.exposeInMainWorld('appApi', {
   },
   onYtRecsOpenLogin: (callback) => {
     ipcRenderer.on('yt-recs:open-login', () => callback());
+  },
+  onAuthLoginCompleted: (callback) => {
+    ipcRenderer.on('auth:login-completed', (_event, payload) => callback(payload));
   },
   onShareRefreshContactsStealth: (callback) => {
     ipcRenderer.on('share:refresh-contacts-stealth', () => callback());

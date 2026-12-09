@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AdGuard — Настройки · Social Float</title>
+  <link rel="stylesheet" href="adguard-settings.css">
+</head>
+<body>
+  <div class="ag-window">
+    <header class="ag-titlebar">
+      <div class="ag-titlebar-brand">
+        <span class="ag-shield-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none">
+            <path d="M12 2.5L4 5.8v5.5c0 5.1 3.4 9.6 8 10.7 4.6-1.1 8-5.6 8-10.7V5.8L12 2.5z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round"></path>
+            <path d="M8.8 12.2l2.2 2.3 4.5-4.8" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </span>
+        <span class="ag-titlebar-name">AdGuard Антибаннер</span>
+        <span id="headerStatusBadge" class="ag-status-pill active">Активен</span>
+      </div>
+      <div class="ag-titlebar-actions">
+        <button id="closeWinBtn" class="ag-win-btn" type="button" title="Закрыть" aria-label="Закрыть окно">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6L6 18M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="ag-layout">
+      <nav class="ag-sidebar" aria-label="Разделы настроек AdGuard">
+        <button class="ag-nav-item active" type="button" data-tab="general">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 2.5L4 5.8v5.5c0 5.1 3.4 9.6 8 10.7 4.6-1.1 8-5.6 8-10.7V5.8L12 2.5z"></path>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+          <span>Общие</span>
+        </button>
+        <button class="ag-nav-item" type="button" data-tab="filters">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 6h16M7 12h10M10 18h4"></path>
+          </svg>
+          <span>Фильтры</span>
+          <span id="navFiltersCount" class="ag-nav-badge tabular">3</span>
+        </button>
+        <button class="ag-nav-item" type="button" data-tab="allowlist">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M9 12l2 2 4-4"></path>
+          </svg>
+          <span>Белый список</span>
+          <span id="navAllowCount" class="ag-nav-badge tabular">0</span>
+        </button>
+        <button class="ag-nav-item" type="button" data-tab="userrules">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M16 18l6-6-6-6"></path>
+            <path d="M8 6l-6 6 6 6"></path>
+          </svg>
+          <span>Свои правила</span>
+        </button>
+        <button class="ag-nav-item" type="button" data-tab="log">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8 6h13M8 12h13M8 18h13"></path>
+            <circle cx="4" cy="6" r="1" fill="currentColor"></circle>
+            <circle cx="4" cy="12" r="1" fill="currentColor"></circle>
+            <circle cx="4" cy="18" r="1" fill="currentColor"></circle>
+          </svg>
+          <span>Журнал</span>
+          <span id="navLogCount" class="ag-nav-badge tabular">0</span>
+        </button>
+
+        <div class="ag-sidebar-foot">
+          <div class="ag-foot-line">Фильтры AdGuard</div>
+          <div id="sidebarRuleInfo" class="ag-foot-sub tabular">0 правил</div>
+        </div>
+      </nav>
+
+      <main class="ag-content">
+        <!-- TAB: Общие -->
+        <section id="tab-general" class="ag-panel active">
+          <div class="ag-master-card" id="masterCard">
+            <div class="ag-master-copy">
+              <div class="ag-master-title" id="masterTitle">Защита AdGuard включена</div>
+              <div class="ag-master-sub" id="masterSub">Реклама, трекеры и прероллы YouTube блокируются во всех аккаунтах</div>
+            </div>
+            <button id="masterToggle" class="ag-switch large" type="button" role="switch" aria-checked="true" aria-label="Включить защиту AdGuard">
+              <span class="ag-switch-thumb"></span>
+            </button>
+          </div>
+
+          <div class="ag-stats-grid">
+            <div class="ag-stat-card">
+              <div class="ag-stat-label">За эту сессию</div>
+              <div id="statSession" class="ag-stat-value tabular">0</div>
+            </div>
+            <div class="ag-stat-card">
+              <div class="ag-stat-label">Всего заблокировано</div>
+              <div id="statTotal" class="ag-stat-value tabular">0</div>
+            </div>
+            <div class="ag-stat-card">
+              <div class="ag-stat-label">Активных правил</div>
+              <div id="statRules" class="ag-stat-value tabular">0</div>
+            </div>
+          </div>
+
+          <div class="ag-section-head">
+            <h2>Модули защиты</h2>
+            <button id="resetStatsBtn" class="ag-ghost-btn" type="button">Сбросить счётчик</button>
+          </div>
+
+          <div class="ag-card-list">
+            <div class="ag-row">
+              <div class="ag-row-copy">
+                <div class="ag-row-title">Блокировка рекламы YouTube</div>
+                <div class="ag-row-desc">Вырезает прероллы, мидроллы, рекламу в Shorts и обходит предупреждение YouTube об адблоке</div>
+              </div>
+              <button id="ytAdBlockToggle" class="ag-switch" type="button" role="switch" aria-checked="true" aria-label="Блокировка рекламы YouTube">
+                <span class="ag-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="ag-row">
+              <div class="ag-row-copy">
+                <div class="ag-row-title">Косметическая фильтрация</div>
+                <div class="ag-row-desc">Скрывает рекламные карточки, баннеры и пустые блоки на YouTube, Instagram и TikTok</div>
+              </div>
+              <button id="cosmeticToggle" class="ag-switch" type="button" role="switch" aria-checked="true" aria-label="Косметическая фильтрация">
+                <span class="ag-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="ag-row">
+              <div class="ag-row-copy">
+                <div class="ag-row-title">Защита от трекеров и аналитики</div>
+                <div class="ag-row-desc">Блокирует счётчики, рекламные пиксели и фоновую телеметрию платформ</div>
+              </div>
+              <button id="trackingToggle" class="ag-switch" type="button" role="switch" aria-checked="true" aria-label="Защита от трекеров">
+                <span class="ag-switch-thumb"></span>
+              </button>
+            </div>
+
+            <div class="ag-row">
+              <div class="ag-row-copy">
+                <div class="ag-row-title">Автообновление списков фильтров</div>
+                <div class="ag-row-desc">Периодически загружает свежие правила с официальных серверов filters.adtidy.org</div>
+              </div>
+              <button id="autoUpdateToggle" class="ag-switch" type="button" role="switch" aria-checked="true" aria-label="Автообновление фильтров">
+                <span class="ag-switch-thumb"></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB: Фильтры -->
+        <section id="tab-filters" class="ag-panel">
+          <div class="ag-section-head">
+            <div>
+              <h2>Фильтры AdGuard</h2>
+              <div id="filtersUpdatedMeta" class="ag-section-sub">Официальные списки filters.adtidy.org</div>
+            </div>
+            <button id="updateFiltersBtn" class="ag-primary-btn" type="button">
+              <svg class="spin-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36"></path>
+                <path d="M21 3v6h-6"></path>
+              </svg>
+              <span id="updateFiltersLabel">Обновить фильтры</span>
+            </button>
+          </div>
+          <div id="filtersList" class="ag-card-list"></div>
+        </section>
+
+        <!-- TAB: Белый список -->
+        <section id="tab-allowlist" class="ag-panel">
+          <div class="ag-section-head">
+            <div>
+              <h2>Белый список доменов</h2>
+              <div class="ag-section-sub">На этих сайтах AdGuard полностью отключает фильтрацию</div>
+            </div>
+          </div>
+
+          <div class="ag-quick-chips">
+            <span class="ag-quick-label">Быстрый выбор платформ:</span>
+            <button class="ag-chip" type="button" data-quick-domain="youtube.com">youtube.com</button>
+            <button class="ag-chip" type="button" data-quick-domain="instagram.com">instagram.com</button>
+            <button class="ag-chip" type="button" data-quick-domain="tiktok.com">tiktok.com</button>
+          </div>
+
+          <form id="allowlistForm" class="ag-inline-form">
+            <input id="allowlistInput" class="ag-input" type="text" placeholder="Например: youtube.com или example.org" autocomplete="off">
+            <button class="ag-primary-btn" type="submit">Добавить</button>
+          </form>
+
+          <div id="allowlistItems" class="ag-card-list"></div>
+          <div id="allowlistEmpty" class="ag-empty-state">Белый список пуст — защита работает на всех платформах.</div>
+        </section>
+
+        <!-- TAB: Пользовательские правила -->
+        <section id="tab-userrules" class="ag-panel">
+          <div class="ag-section-head">
+            <div>
+              <h2>Пользовательские правила</h2>
+              <div class="ag-section-sub">Поддерживается синтаксис AdGuard: ||домен^, @@||исключение^, домен##селектор</div>
+            </div>
+            <button id="saveUserRulesBtn" class="ag-primary-btn" type="button">Сохранить и применить</button>
+          </div>
+
+          <textarea id="userRulesInput" class="ag-code-editor" spellcheck="false" placeholder="! Введите правила AdGuard по одному на строку"></textarea>
+        </section>
+
+        <!-- TAB: Журнал -->
+        <section id="tab-log" class="ag-panel">
+          <div class="ag-section-head">
+            <div>
+              <h2>Журнал фильтрации</h2>
+              <div class="ag-section-sub">Последние заблокированные рекламные и трекинговые запросы</div>
+            </div>
+            <div class="ag-head-actions">
+              <button id="refreshLogBtn" class="ag-ghost-btn" type="button">Обновить</button>
+              <button id="clearLogBtn" class="ag-ghost-btn" type="button">Очистить</button>
+            </div>
+          </div>
+
+          <div class="ag-inline-form compact">
+            <input id="logSearchInput" class="ag-input" type="text" placeholder="Поиск по домену, URL или правилу..." autocomplete="off">
+          </div>
+
+          <div id="logList" class="ag-log-list"></div>
+          <div id="logEmpty" class="ag-empty-state">Пока нет заблокированных запросов за эту сессию.</div>
+        </section>
+      </main>
+    </div>
+
+    <div id="agToast" class="ag-toast" role="status" aria-live="polite"></div>
+  </div>
+  <script src="adguard-settings.js"></script>
+</body>
+</html>

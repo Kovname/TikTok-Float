@@ -121,6 +121,18 @@
       pointer-events: none !important;
     }
 
+    /* Уведомления SponsorBlock (пропуск спонсора / кнопка Отменить) аккуратно поверх нашего HUD */
+    html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) .sponsorSkipNotice,
+    html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) .sponsorBlockNotice,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) .sponsorSkipNotice,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) .sponsorBlockNotice {
+      bottom: 84px !important;
+      right: 14px !important;
+      z-index: 2147483640 !important;
+      opacity: 1 !important;
+      pointer-events: auto !important;
+    }
+
     /* Держим #below (комментарии и метаданные) живым за пределами экрана, чтобы YouTube грузил комменты */
     html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-watch-flexy #below {
       position: fixed !important;

@@ -17,10 +17,12 @@ const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
 const DM_ENGINE = require('./dm-engine');
 const YT_RECS_ENGINE = require('./youtube-recs-engine');
+const { AdGuardEngine } = require('./adguard-engine');
 
-// Убираем спам Chromium WebRTC STUN в консоли (stun.l.google.com, errorcode -105)
+// Убираем спам Chromium WebRTC STUN в консоли и задаём русскую локаль для расширений (SponsorBlock)
 try {
   app.commandLine.appendSwitch('force-webrtc-ip-handling-policy', 'disable_non_proxied_udp');
+  app.commandLine.appendSwitch('lang', 'ru');
 } catch {}
 
 const APP_TITLE = 'Social Float';
@@ -40,6 +42,10 @@ function resolveUnpacked(fileName) {
 const APP_ICON = resolveUnpacked('icon.ico');
 const WEBVIEW_PRELOAD = resolveUnpacked('webview-preload.js');
 const DM_ENGINE_PRELOAD = resolveUnpacked('dm-engine-preload.js');
+const SPONSORBLOCK_DIR = resolveUnpacked(path.join('extensions', 'sponsorblock'));
+const ADGUARD_BUNDLED_FILTERS_DIR = path.join(APP_DIR, 'adguard-filters');
+const SB_OPTIONS_PRELOAD = path.join(APP_DIR, 'sb-options-preload.js');
+const ADGUARD_SETTINGS_PRELOAD = path.join(APP_DIR, 'adguard-settings-preload.js');
 
 const TIKTOK_URL = 'https://www.tiktok.com/foryou?lang=ru';
 const TIKTOK_MESSAGES_URL = 'https://www.tiktok.com/messages?lang=ru';
@@ -85,6 +91,10 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 // Однократная миграция данных и сессии из прежнего TikTokFloat -> SocialFloat,
 // чтобы сохранённый вход в TikTok и настройки не потерялись при обновлении.
 (function setupUserDataDir() {
+  if (process.env.SOCIALFLOAT_USER_DATA) {
+    app.setPath('userData', process.env.SOCIALFLOAT_USER_DATA);
+    return;
+  }
   const appDataRoot = app.getPath('appData');
   const nextDir = path.join(appDataRoot, 'SocialFloat');
   const legacyDir = path.join(appDataRoot, 'TikTokFloat');
@@ -105,15 +115,20 @@ if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
   app.setPath('userData', nextDir);
 })();
 
+const CHROME_VERSION = '136.0.0.0';
+const CHROME_MAJOR = '136';
 const CHROME_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/' +
-  process.versions.chrome +
+  CHROME_VERSION +
   ' Safari/537.36';
+const FIREFOX_AUTH_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:136.0) Gecko/20100101 Firefox/136.0';
 app.userAgentFallback = CHROME_UA;
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+app.commandLine.appendSwitch('disable-blink-features', 'AutomationControlled');
 
 function defaultAccountsMap() {
   return {
@@ -154,6 +169,7 @@ const DEFAULT_STATE = {
   muted: false,
   volume: 1,
   skipLives: true,
+  sponsorBlockEnabled: true,
   menuOpen: false,
   onboardingSeen: false
 };
@@ -179,6 +195,12 @@ let win = null;
 let commentsWin = null;
 let messagesWin = null;
 let ytRecsWin = null;
+let adguardSettingsWin = null;
+let sponsorBlockSettingsWin = null;
+let authLoginWin = null;
+let authLoginPlatform = '';
+let adguardEngine = null;
+let adguardUiNotifyTimer = null;
 let dmEngineWin = null;
 let dmEnginePartition = '';
 let dmEngineReady = false;
@@ -206,6 +228,9 @@ let boundsAnimTimer = null;
 let isSyncingDock = false;
 let latestCommentsPayload = null;
 const configuredSessions = new WeakSet();
+const activeSessions = new Map(); // key -> { ses, isYoutubeCapable }
+const sponsorBlockIdsBySession = new WeakMap();
+let sponsorBlockVersion = '6.1.7';
 
 const resizeSessions = {
   main: null,
@@ -357,6 +382,7 @@ function normalizeState(raw) {
     muted: merged.muted === true,
     volume: Number.isFinite(volume) ? clamp(Math.round(volume * 100) / 100, 0, 1) : 1,
     skipLives: merged.skipLives !== false,
+    sponsorBlockEnabled: merged.sponsorBlockEnabled !== false,
     menuOpen: merged.menuOpen === true,
     onboardingSeen: merged.onboardingSeen === true
   };
@@ -414,6 +440,7 @@ function publicState() {
     },
     userAgent: CHROME_UA,
     webviewPreloadUrl: pathToFileURL(WEBVIEW_PRELOAD).toString(),
+    extensions: getExtensionsPublicSummary(),
     version: app.getVersion()
   };
 }
@@ -1895,6 +1922,18 @@ function createWindow() {
     if (ytRecsEngineWin && !ytRecsEngineWin.isDestroyed()) {
       ytRecsEngineWin.destroy();
       ytRecsEngineWin = null;
+    }
+    if (adguardSettingsWin && !adguardSettingsWin.isDestroyed()) {
+      adguardSettingsWin.destroy();
+      adguardSettingsWin = null;
+    }
+    if (sponsorBlockSettingsWin && !sponsorBlockSettingsWin.isDestroyed()) {
+      sponsorBlockSettingsWin.destroy();
+      sponsorBlockSettingsWin = null;
+    }
+    if (authLoginWin && !authLoginWin.isDestroyed()) {
+      authLoginWin.destroy();
+      authLoginWin = null;
     }
   });
 
@@ -3835,6 +3874,464 @@ function setupIpc() {
       win.webContents.send('yt-recs:open-login');
     }
   });
+
+  // --- AdGuard & SponsorBlock IPC ---
+  ipcMain.on('adguard:get-page-config-sync', (event, url) => {
+    try {
+      event.returnValue = adguardEngine
+        ? adguardEngine.getPageConfig(String(url || ''))
+        : { enabled: false, youtubeAdBlock: false, cosmeticFiltering: false, cssSelectors: [] };
+    } catch {
+      event.returnValue = { enabled: false, youtubeAdBlock: false, cosmeticFiltering: false, cssSelectors: [] };
+    }
+  });
+
+  ipcMain.handle('adguard:get-state', () => {
+    return adguardEngine ? adguardEngine.getState() : null;
+  });
+
+  ipcMain.handle('adguard:update-settings', (_event, patch) => {
+    if (!adguardEngine) return null;
+    const next = adguardEngine.updateSettings(patch);
+    broadcastAdGuardChange(true);
+    return next;
+  });
+
+  ipcMain.handle('adguard:toggle-filter', async (_event, payload) => {
+    if (!adguardEngine || !payload) return null;
+    const next = await adguardEngine.toggleFilter(payload.filterId, payload.enabled);
+    broadcastAdGuardChange(true);
+    return next;
+  });
+
+  ipcMain.handle('adguard:update-filters', async () => {
+    if (!adguardEngine) return { ok: false };
+    const res = await adguardEngine.updateAllFilters();
+    broadcastAdGuardChange(true);
+    return res;
+  });
+
+  ipcMain.handle('adguard:allowlist-add', (_event, domain) => {
+    if (!adguardEngine) return null;
+    const next = adguardEngine.addAllowlistDomain(domain);
+    broadcastAdGuardChange(true);
+    return next;
+  });
+
+  ipcMain.handle('adguard:allowlist-remove', (_event, domain) => {
+    if (!adguardEngine) return null;
+    const next = adguardEngine.removeAllowlistDomain(domain);
+    broadcastAdGuardChange(true);
+    return next;
+  });
+
+  ipcMain.handle('adguard:get-log', () => {
+    return adguardEngine ? adguardEngine.getLog() : [];
+  });
+
+  ipcMain.handle('adguard:clear-log', () => {
+    return adguardEngine ? adguardEngine.clearLog() : [];
+  });
+
+  ipcMain.handle('adguard:reset-stats', () => {
+    if (!adguardEngine) return null;
+    const next = adguardEngine.resetStats();
+    broadcastAdGuardChange(false);
+    return next;
+  });
+
+  ipcMain.handle('adguard:open-settings', () => {
+    openAdGuardSettingsWindow();
+    return true;
+  });
+
+  ipcMain.on('adguard:close-settings', () => {
+    if (adguardSettingsWin && !adguardSettingsWin.isDestroyed()) {
+      adguardSettingsWin.close();
+    }
+  });
+
+  ipcMain.handle('sponsorblock:set-enabled', async (_event, enabled) => {
+    state.sponsorBlockEnabled = Boolean(enabled);
+    scheduleSave();
+    await syncSponsorBlockAcrossSessions();
+    if (!state.sponsorBlockEnabled && sponsorBlockSettingsWin && !sponsorBlockSettingsWin.isDestroyed()) {
+      sponsorBlockSettingsWin.close();
+    }
+    broadcastState();
+    return publicState();
+  });
+
+  ipcMain.handle('sponsorblock:open-settings', async () => {
+    if (!state.sponsorBlockEnabled) {
+      state.sponsorBlockEnabled = true;
+      scheduleSave();
+      await syncSponsorBlockAcrossSessions();
+      broadcastState();
+    }
+    await openSponsorBlockSettingsWindow();
+    return true;
+  });
+
+  ipcMain.handle('auth:open-login', async (_event, platform) => {
+    const plat = PLATFORMS.includes(platform) ? platform : state.activePlatform;
+    await openAuthLoginWindow(plat);
+    return true;
+  });
+}
+
+function getExtensionsPublicSummary() {
+  const ag = adguardEngine ? adguardEngine.getState() : null;
+  const activeYtSes = (() => {
+    try {
+      const part = getActivePartition('youtube');
+      return part ? session.fromPartition(String(part)) : session.defaultSession;
+    } catch {
+      return null;
+    }
+  })();
+  const sbLoaded = Boolean(activeYtSes && sponsorBlockIdsBySession.has(activeYtSes));
+  return {
+    adguardEnabled: ag ? Boolean(ag.enabled) : true,
+    adguardSessionBlocked: ag ? Number(ag.stats.sessionBlocked || 0) : 0,
+    adguardTotalBlocked: ag ? Number(ag.stats.totalBlocked || 0) : 0,
+    adguardRulesCount: ag ? Number((ag.stats.networkRules || 0) + (ag.stats.cosmeticRules || 0)) : 0,
+    sponsorBlockEnabled: state.sponsorBlockEnabled !== false,
+    sponsorBlockLoaded: sbLoaded,
+    sponsorBlockVersion
+  };
+}
+
+function initAdGuardEngine() {
+  if (adguardEngine) return adguardEngine;
+  try {
+    adguardEngine = new AdGuardEngine({
+      userDataDir: app.getPath('userData'),
+      bundledFiltersDir: ADGUARD_BUNDLED_FILTERS_DIR,
+      onChange: () => {
+        if (adguardSettingsWin && !adguardSettingsWin.isDestroyed()) {
+          adguardSettingsWin.webContents.send('adguard:state-changed', adguardEngine.getState());
+        }
+      }
+    });
+  } catch (err) {
+    console.error('Не удалось инициализировать AdGuardEngine:', err);
+  }
+  return adguardEngine;
+}
+
+function broadcastAdGuardChange(notifyWebviews = true) {
+  if (adguardEngine && adguardSettingsWin && !adguardSettingsWin.isDestroyed()) {
+    adguardSettingsWin.webContents.send('adguard:state-changed', adguardEngine.getState());
+  }
+  broadcastState();
+  if (notifyWebviews) {
+    try {
+      for (const wc of webContents.getAllWebContents()) {
+        if (!wc.isDestroyed() && wc.getType() === 'webview') {
+          wc.send('adguard:live-update');
+        }
+      }
+    } catch {}
+  }
+}
+
+function scheduleAdGuardUiNotify() {
+  if (adguardUiNotifyTimer) return;
+  adguardUiNotifyTimer = setTimeout(() => {
+    adguardUiNotifyTimer = null;
+    if (adguardEngine && adguardSettingsWin && !adguardSettingsWin.isDestroyed()) {
+      adguardSettingsWin.webContents.send('adguard:state-changed', adguardEngine.getState());
+    }
+    broadcastState();
+  }, 1000);
+}
+
+async function syncSponsorBlockForSession(ses, isYoutubeCapable = true) {
+  if (!ses || !isYoutubeCapable) return null;
+  const loader =
+    ses.extensions && typeof ses.extensions.loadExtension === 'function'
+      ? ses.extensions
+      : null;
+  if (!loader) return null;
+
+  const existingId = sponsorBlockIdsBySession.get(ses);
+  if (state.sponsorBlockEnabled !== false) {
+    if (existingId) return existingId;
+    if (!fs.existsSync(path.join(SPONSORBLOCK_DIR, 'manifest.json'))) return null;
+    try {
+      const ext = await loader.loadExtension(SPONSORBLOCK_DIR, { allowFileAccess: true });
+      if (ext && ext.id) {
+        sponsorBlockIdsBySession.set(ses, ext.id);
+        if (ext.version) sponsorBlockVersion = ext.version;
+        return ext.id;
+      }
+    } catch (err) {
+      console.warn('Не удалось загрузить расширение SponsorBlock:', err && err.message ? err.message : err);
+    }
+    return null;
+  }
+
+  if (existingId) {
+    try {
+      loader.removeExtension(existingId);
+    } catch {}
+    sponsorBlockIdsBySession.delete(ses);
+  }
+  return null;
+}
+
+async function syncSponsorBlockAcrossSessions() {
+  const tasks = [];
+  for (const entry of activeSessions.values()) {
+    if (entry && entry.ses && entry.isYoutubeCapable) {
+      tasks.push(syncSponsorBlockForSession(entry.ses, true));
+    }
+  }
+  await Promise.allSettled(tasks);
+}
+
+function openAdGuardSettingsWindow() {
+  if (adguardSettingsWin && !adguardSettingsWin.isDestroyed()) {
+    if (adguardSettingsWin.isMinimized()) adguardSettingsWin.restore();
+    adguardSettingsWin.show();
+    adguardSettingsWin.focus();
+    return;
+  }
+
+  adguardSettingsWin = new BrowserWindow({
+    width: 820,
+    height: 620,
+    minWidth: 680,
+    minHeight: 500,
+    title: 'AdGuard — Настройки · ' + APP_TITLE,
+    icon: APP_ICON,
+    frame: false,
+    backgroundColor: '#101215',
+    show: false,
+    webPreferences: {
+      preload: ADGUARD_SETTINGS_PRELOAD,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+
+  adguardSettingsWin.loadFile(path.join(APP_DIR, 'adguard-settings.html'));
+  adguardSettingsWin.once('ready-to-show', () => {
+    if (adguardSettingsWin && !adguardSettingsWin.isDestroyed()) {
+      adguardSettingsWin.show();
+      adguardSettingsWin.focus();
+    }
+  });
+  adguardSettingsWin.on('closed', () => {
+    adguardSettingsWin = null;
+  });
+}
+
+async function openSponsorBlockSettingsWindow() {
+  const part = getActivePartition('youtube');
+  const ytSes = ensurePartitionSession(part, true);
+  const sbId = await syncSponsorBlockForSession(ytSes, true);
+  if (!sbId) return;
+
+  if (sponsorBlockSettingsWin && !sponsorBlockSettingsWin.isDestroyed()) {
+    if (sponsorBlockSettingsWin.isMinimized()) sponsorBlockSettingsWin.restore();
+    // Если сменился YouTube-аккаунт (другая сессия) — переоткроем окно в нужной сессии
+    if (sponsorBlockSettingsWin.webContents.session === ytSes) {
+      sponsorBlockSettingsWin.show();
+      sponsorBlockSettingsWin.focus();
+      return;
+    }
+    sponsorBlockSettingsWin.destroy();
+    sponsorBlockSettingsWin = null;
+  }
+
+  sponsorBlockSettingsWin = new BrowserWindow({
+    width: 980,
+    height: 740,
+    minWidth: 720,
+    minHeight: 540,
+    title: 'SponsorBlock — Настройки · ' + APP_TITLE,
+    icon: APP_ICON,
+    backgroundColor: '#181818',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      session: ytSes,
+      preload: SB_OPTIONS_PRELOAD,
+      contextIsolation: false,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  });
+
+  sponsorBlockSettingsWin.webContents.setWindowOpenHandler(({ url }) => {
+    openExternal(url);
+    return { action: 'deny' };
+  });
+
+  sponsorBlockSettingsWin.loadURL(`chrome-extension://${sbId}/options/options.html`);
+  sponsorBlockSettingsWin.once('ready-to-show', () => {
+    if (sponsorBlockSettingsWin && !sponsorBlockSettingsWin.isDestroyed()) {
+      sponsorBlockSettingsWin.show();
+      sponsorBlockSettingsWin.focus();
+    }
+  });
+  sponsorBlockSettingsWin.on('closed', () => {
+    sponsorBlockSettingsWin = null;
+  });
+}
+
+async function hasAuthCookiesForPlatform(ses, platform) {
+  if (!ses) return false;
+  try {
+    if (platform === 'youtube') {
+      const cookies = await ses.cookies.get({ domain: '.youtube.com' });
+      const gCookies = await ses.cookies.get({ domain: '.google.com' });
+      const all = [...cookies, ...gCookies];
+      return all.some((c) => c.name === 'SAPISID' || c.name === '__Secure-3PAPISID' || c.name === 'SID');
+    }
+    if (platform === 'instagram') {
+      const cookies = await ses.cookies.get({ domain: '.instagram.com' });
+      return cookies.some((c) => c.name === 'sessionid' && c.value && c.value.length > 8);
+    }
+  } catch {}
+  return false;
+}
+
+async function openAuthLoginWindow(platform) {
+  const plat = platform === 'instagram' ? 'instagram' : 'youtube';
+  const part = getActivePartition(plat);
+  const ses = ensurePartitionSession(part, plat === 'youtube');
+
+  if (authLoginWin && !authLoginWin.isDestroyed()) {
+    authLoginWin.destroy();
+    authLoginWin = null;
+  }
+
+  authLoginPlatform = plat;
+  const isYt = plat === 'youtube';
+  const startUrl = isYt
+    ? 'https://accounts.google.com/ServiceLogin?service=youtube&hl=ru&continue=' +
+      encodeURIComponent('https://www.youtube.com/?hl=ru')
+    : 'https://www.instagram.com/accounts/login/';
+  const loginUa = isYt ? FIREFOX_AUTH_UA : CHROME_UA;
+
+  const hadCookiesBefore = await hasAuthCookiesForPlatform(ses, plat);
+  let completed = false;
+  let pollTimer = null;
+
+  authLoginWin = new BrowserWindow({
+    width: 540,
+    height: 700,
+    minWidth: 440,
+    minHeight: 560,
+    title: isYt ? 'Вход в YouTube (Google) · ' + APP_TITLE : 'Вход в Instagram · ' + APP_TITLE,
+    icon: APP_ICON,
+    backgroundColor: '#121316',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      session: ses,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+
+  const finishAuth = (loggedIn) => {
+    if (completed) return;
+    completed = true;
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (authLoginWin && !authLoginWin.isDestroyed()) {
+      authLoginWin.close();
+    }
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('auth:login-completed', { platform: plat, loggedIn: Boolean(loggedIn) });
+    }
+    if (loggedIn && plat === 'youtube') {
+      resetYtRecsEngineForAccount();
+    }
+  };
+
+  const checkDone = async () => {
+    if (completed || !authLoginWin || authLoginWin.isDestroyed()) return;
+    const curUrl = String(authLoginWin.webContents.getURL() || '');
+    const ok = await hasAuthCookiesForPlatform(ses, plat);
+    if (!ok) return;
+    if (isYt) {
+      if (curUrl.includes('youtube.com') && !curUrl.includes('accounts.google.com')) {
+        finishAuth(true);
+      }
+    } else {
+      if (
+        curUrl.includes('instagram.com') &&
+        !curUrl.includes('/accounts/login') &&
+        !curUrl.includes('/challenge') &&
+        !curUrl.includes('/two_factor')
+      ) {
+        finishAuth(true);
+      }
+    }
+  };
+
+  authLoginWin.webContents.setUserAgent(loginUa);
+  authLoginWin.webContents.on('did-navigate', () => {
+    checkDone().catch(() => {});
+  });
+  authLoginWin.webContents.on('did-navigate-in-page', () => {
+    checkDone().catch(() => {});
+  });
+  authLoginWin.webContents.setWindowOpenHandler(({ url }) => {
+    if (url && /^https?:\/\//i.test(url)) {
+      if (
+        url.includes('google.com') ||
+        url.includes('youtube.com') ||
+        url.includes('instagram.com') ||
+        url.includes('facebook.com')
+      ) {
+        authLoginWin.loadURL(url, { userAgent: url.includes('accounts.google.com') ? FIREFOX_AUTH_UA : CHROME_UA }).catch(() => {});
+      } else {
+        openExternal(url);
+      }
+    }
+    return { action: 'deny' };
+  });
+
+  pollTimer = setInterval(() => {
+    checkDone().catch(() => {});
+  }, 1100);
+
+  authLoginWin.once('ready-to-show', () => {
+    if (authLoginWin && !authLoginWin.isDestroyed()) {
+      authLoginWin.show();
+      authLoginWin.focus();
+    }
+  });
+
+  authLoginWin.on('closed', async () => {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    authLoginWin = null;
+    authLoginPlatform = '';
+    if (!completed) {
+      const okNow = await hasAuthCookiesForPlatform(ses, plat);
+      if (okNow && (!hadCookiesBefore || okNow)) {
+        if (win && !win.isDestroyed()) {
+          win.webContents.send('auth:login-completed', { platform: plat, loggedIn: true });
+        }
+        if (plat === 'youtube') resetYtRecsEngineForAccount();
+      }
+    }
+  });
+
+  authLoginWin.loadURL(startUrl, { userAgent: loginUa }).catch(() => {});
 }
 
 function registerShortcuts() {
@@ -3880,27 +4377,86 @@ function registerShortcuts() {
   }
 }
 
-function configureSession(ses) {
-  if (!ses || configuredSessions.has(ses)) return ses;
+function configureSession(ses, partitionKey = '', forceYoutubeCapable = false) {
+  if (!ses) return ses;
+  const key = String(partitionKey || (ses === session.defaultSession ? '__default__' : ''));
+  const isYoutubeCapable =
+    forceYoutubeCapable || ses === session.defaultSession || key.includes('youtube');
+
+  if (key && !activeSessions.has(key)) {
+    activeSessions.set(key, { ses, isYoutubeCapable });
+  } else if (key && isYoutubeCapable) {
+    const prev = activeSessions.get(key);
+    if (prev) prev.isYoutubeCapable = true;
+  }
+
+  if (configuredSessions.has(ses)) {
+    if (isYoutubeCapable) {
+      syncSponsorBlockForSession(ses, true).catch(() => {});
+    }
+    return ses;
+  }
   configuredSessions.add(ses);
 
   try {
     ses.setUserAgent(CHROME_UA);
   } catch {}
 
-  // Убираем метку Electron / Social Float из Sec-CH-UA, чтобы Google/YouTube и Instagram не блокировали вход
+  // AdGuard: сетевая блокировка рекламы и трекеров для всех платформ и аккаунтов
+  // (не вмешиваемся в окно входа Google/Instagram, чтобы приходили 2FA-коды и проходила авторизация)
   try {
-    const chromeMajor = String(process.versions.chrome || '134').split('.')[0];
+    ses.webRequest.onBeforeRequest((details, callback) => {
+      if (authLoginWin && !authLoginWin.isDestroyed() && details.webContentsId === authLoginWin.webContents.id) {
+        callback({});
+        return;
+      }
+      const reqUrl = String(details.url || '');
+      if (
+        reqUrl.includes('accounts.google.com') ||
+        reqUrl.includes('accounts.youtube.com') ||
+        reqUrl.includes('instagram.com/accounts/') ||
+        reqUrl.includes('instagram.com/challenge/') ||
+        reqUrl.includes('instagram.com/api/v1/web/accounts/') ||
+        reqUrl.includes('instagram.com/api/v1/bloks/')
+      ) {
+        callback({});
+        return;
+      }
+      if (adguardEngine) {
+        const hit = adguardEngine.matchRequest(details);
+        if (hit) {
+          scheduleAdGuardUiNotify();
+          callback({ cancel: true });
+          return;
+        }
+      }
+      callback({});
+    });
+  } catch {}
+
+  // Стабильные заголовки Chrome 136 для обычных страниц и чистый Firefox UA для accounts.google.com
+  // (Google блокирует вход из Chromium/Electron по Sec-CH-UA, а Firefox пропускает штатно)
+  try {
     const cleanChUa =
-      '"Chromium";v="' + chromeMajor + '", "Not:A-Brand";v="24", "Google Chrome";v="' + chromeMajor + '"';
+      '"Chromium";v="' + CHROME_MAJOR + '", "Not.A/Brand";v="99", "Google Chrome";v="' + CHROME_MAJOR + '"';
+    const cleanChFull =
+      '"Chromium";v="' + CHROME_VERSION + '", "Not.A/Brand";v="99.0.0.0", "Google Chrome";v="' + CHROME_VERSION + '"';
     ses.webRequest.onBeforeSendHeaders((details, callback) => {
       const headers = details.requestHeaders || {};
+      const url = String(details.url || '');
+      const isGoogleAuth =
+        url.includes('accounts.google.com') ||
+        url.includes('accounts.youtube.com') ||
+        url.includes('myaccount.google.com');
+
       for (const key of Object.keys(headers)) {
         const lower = key.toLowerCase();
-        if (lower === 'sec-ch-ua') headers[key] = cleanChUa;
-        else if (lower === 'sec-ch-ua-full-version-list') {
-          headers[key] =
-            '"Chromium";v="' + process.versions.chrome + '", "Not:A-Brand";v="24.0.0.0", "Google Chrome";v="' + process.versions.chrome + '"';
+        if (isGoogleAuth) {
+          if (lower === 'user-agent') headers[key] = FIREFOX_AUTH_UA;
+          else if (lower.startsWith('sec-ch-ua')) delete headers[key];
+        } else {
+          if (lower === 'sec-ch-ua') headers[key] = cleanChUa;
+          else if (lower === 'sec-ch-ua-full-version-list') headers[key] = cleanChFull;
         }
       }
       callback({ requestHeaders: headers });
@@ -3914,21 +4470,26 @@ function configureSession(ses) {
   ses.setPermissionCheckHandler((_webContents, permission) => {
     return allowed.has(permission);
   });
+
+  if (isYoutubeCapable) {
+    syncSponsorBlockForSession(ses, true).catch(() => {});
+  }
   return ses;
 }
 
-function ensurePartitionSession(partition) {
-  const ses = partition ? session.fromPartition(String(partition)) : session.defaultSession;
-  return configureSession(ses);
+function ensurePartitionSession(partition, forceYoutubeCapable = false) {
+  const partStr = partition ? String(partition) : '';
+  const ses = partStr ? session.fromPartition(partStr) : session.defaultSession;
+  return configureSession(ses, partStr, forceYoutubeCapable);
 }
 
 function setupSession() {
-  configureSession(session.defaultSession);
+  configureSession(session.defaultSession, '__default__', true);
   if (state && state.accounts) {
     for (const plat of PLATFORMS) {
       const list = state.accounts[plat] || [];
       for (const acc of list) {
-        if (acc && acc.partition) ensurePartitionSession(acc.partition);
+        if (acc && acc.partition) ensurePartitionSession(acc.partition, plat === 'youtube');
       }
     }
   }
@@ -3960,6 +4521,7 @@ if (!hasLock) {
     state = loadState();
     state.menuOpen = false;
     Menu.setApplicationMenu(null);
+    initAdGuardEngine();
     setupSession();
     setupGuestWebContents();
     setupIpc();
@@ -3969,5 +4531,13 @@ if (!hasLock) {
     setTimeout(() => {
       if (win && !win.isDestroyed()) ensureDmEngine();
     }, 900);
+    // Фоновое обновление фильтров AdGuard раз в 24 часа, если включено автообновление
+    setTimeout(() => {
+      if (!adguardEngine || !adguardEngine.config.autoUpdate) return;
+      const last = Number(adguardEngine.config.lastUpdatedAt || 0);
+      if (Date.now() - last > 24 * 60 * 60 * 1000) {
+        adguardEngine.updateAllFilters().then(() => broadcastAdGuardChange(true)).catch(() => {});
+      }
+    }, 18000);
   });
 }

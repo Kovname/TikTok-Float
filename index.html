@@ -449,6 +449,61 @@
             </div>
           </div>
 
+          <div id="extensionsSection" class="sheet-section">
+            <div class="sheet-head">
+              <span class="sheet-label">Расширения и блокировка</span>
+            </div>
+            <div class="ext-list">
+              <div class="ext-row">
+                <span id="adguardIcon" class="ext-icon adguard active" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M12 2.5L4.5 5.6v5.2c0 4.9 3.2 9.1 7.5 10.2 4.3-1.1 7.5-5.3 7.5-10.2V5.6L12 2.5z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path>
+                    <path d="M9 12.1l2.1 2.2 4.1-4.5" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"></path>
+                  </svg>
+                </span>
+                <div class="ext-copy">
+                  <span class="ext-name">AdGuard</span>
+                  <span id="adguardMeta" class="ext-sub tabular">Фильтры активны</span>
+                </div>
+                <div class="ext-actions">
+                  <button id="adguardSettingsBtn" class="ext-gear-btn" type="button" title="Открыть настройки AdGuard" aria-label="Настройки AdGuard">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3"></circle>
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                    </svg>
+                  </button>
+                  <button id="adguardToggleBtn" class="ios-switch" type="button" role="switch" aria-checked="true" aria-label="Включить или выключить AdGuard">
+                    <span class="ios-switch-thumb" aria-hidden="true"></span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="ext-row">
+                <span id="sponsorBlockIcon" class="ext-icon sponsorblock active" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none">
+                    <path d="M12 2.5L4.5 5.6v5.2c0 4.9 3.2 9.1 7.5 10.2 4.3-1.1 7.5-5.3 7.5-10.2V5.6L12 2.5z" fill="currentColor" fill-opacity="0.16" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path>
+                    <path d="M9.6 9.3l5 2.7-5 2.7V9.3z" fill="currentColor"></path>
+                  </svg>
+                </span>
+                <div class="ext-copy">
+                  <span class="ext-name">SponsorBlock</span>
+                  <span id="sponsorBlockMeta" class="ext-sub">YouTube · активен</span>
+                </div>
+                <div class="ext-actions">
+                  <button id="sponsorBlockSettingsBtn" class="ext-gear-btn" type="button" title="Открыть настройки SponsorBlock" aria-label="Настройки SponsorBlock">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3"></circle>
+                      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+                    </svg>
+                  </button>
+                  <button id="sponsorBlockToggleBtn" class="ios-switch" type="button" role="switch" aria-checked="true" aria-label="Включить или выключить SponsorBlock">
+                    <span class="ios-switch-thumb" aria-hidden="true"></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div class="sheet-section">
             <div class="sheet-head">
               <span class="sheet-label">Размер окна</span>

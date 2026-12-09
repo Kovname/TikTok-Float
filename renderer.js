@@ -231,6 +231,14 @@ const els = {
   skipLivesMeta: $('skipLivesMeta'),
   ytLandscapeSection: $('ytLandscapeSection'),
   ytLandscapeBtn: $('ytLandscapeBtn'),
+  adguardIcon: $('adguardIcon'),
+  adguardMeta: $('adguardMeta'),
+  adguardSettingsBtn: $('adguardSettingsBtn'),
+  adguardToggleBtn: $('adguardToggleBtn'),
+  sponsorBlockIcon: $('sponsorBlockIcon'),
+  sponsorBlockMeta: $('sponsorBlockMeta'),
+  sponsorBlockSettingsBtn: $('sponsorBlockSettingsBtn'),
+  sponsorBlockToggleBtn: $('sponsorBlockToggleBtn'),
   sizeMeta: $('sizeMeta'),
   presetChips: $('presetChips'),
   volumeSlider: $('volumeSlider'),
@@ -491,6 +499,21 @@ async function init() {
   if (window.appApi.onYtRecsOpenLogin) {
     window.appApi.onYtRecsOpenLogin(() => {
       switchPlatform('youtube').then(() => startLogin());
+    });
+  }
+  if (window.appApi.onAuthLoginCompleted) {
+    window.appApi.onAuthLoginCompleted((info) => {
+      const plat = (info && info.platform) || currentPlatform;
+      const pName = (PLATFORM_META[plat] && PLATFORM_META[plat].name) || plat;
+      for (const slot of webviewPool.values()) {
+        if (slot && slot.platform === plat && slot.wv && slot.ready) {
+          try { slot.wv.reload(); } catch {}
+        }
+      }
+      if (info && info.loggedIn) {
+        if (plat === 'youtube') window.appApi.warmYtRecs().catch(() => {});
+        toast('Вход в ' + pName + ' выполнен');
+      }
     });
   }
   if (window.appApi.onShareRefreshContactsStealth) {
@@ -1391,6 +1414,7 @@ function handleExternalState(next) {
   appState = { ...appState, ...next };
   updatePinUI();
   updateAccountButtonUI();
+  updateExtensionsUI();
   if (accountsOpen) renderAccountSheet();
 }
 
@@ -2026,21 +2050,20 @@ async function startLogin() {
     await saveState({ onboardingSeen: true });
   }
 
-  loginMode = true;
-  if (currentPlatform !== 'tiktok') {
-    await removeCleanupCss();
+  if (currentPlatform === 'youtube' || currentPlatform === 'instagram') {
+    const pName = PLATFORM_META[currentPlatform].name;
+    toast('Открываю окно входа в ' + pName);
+    await window.appApi.openAuthLogin(currentPlatform);
+    return;
   }
+
+  loginMode = true;
   syncPassthroughMode();
 
-  const pName = PLATFORM_META[currentPlatform].name;
-  toast(currentPlatform === 'tiktok' ? 'Открываю вход по QR-коду' : 'Открываю вход в ' + pName);
+  toast('Открываю вход по QR-коду');
 
   if (activeReady()) {
-    if (currentPlatform === 'tiktok') {
-      await pageEval('window.__TIKTOK_FLOAT__ ? window.__TIKTOK_FLOAT__.openQrLogin() : null');
-    } else {
-      await pageEval('window.__SF_PLAYER__ ? window.__SF_PLAYER__.openLogin() : null');
-    }
+    await pageEval('window.__TIKTOK_FLOAT__ ? window.__TIKTOK_FLOAT__.openQrLogin() : null');
   }
 }
 
@@ -2973,6 +2996,20 @@ function bindPageControls() {
 
   if (els.skipLivesBtn) els.skipLivesBtn.addEventListener('click', toggleSkipLives);
   if (els.ytLandscapeBtn) els.ytLandscapeBtn.addEventListener('click', toggleAutoLandscapeYoutube);
+  if (els.adguardToggleBtn) els.adguardToggleBtn.addEventListener('click', toggleAdGuard);
+  if (els.adguardSettingsBtn) {
+    els.adguardSettingsBtn.addEventListener('click', () => {
+      closeSettings();
+      window.appApi.openAdGuardSettings();
+    });
+  }
+  if (els.sponsorBlockToggleBtn) els.sponsorBlockToggleBtn.addEventListener('click', toggleSponsorBlock);
+  if (els.sponsorBlockSettingsBtn) {
+    els.sponsorBlockSettingsBtn.addEventListener('click', () => {
+      closeSettings();
+      window.appApi.openSponsorBlockSettings();
+    });
+  }
 
   els.presetChips.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-preset]');
@@ -3707,6 +3744,7 @@ function applyStateToUI() {
   updateAutoUI();
   updateSkipLivesUI();
   updateYtLandscapeUI();
+  updateExtensionsUI();
   updateMuteUI();
   updateMenuUI();
   updateZoomUI();
@@ -3770,6 +3808,61 @@ function updateSkipLivesUI() {
 function updateYtLandscapeUI() {
   if (!appState || !els.ytLandscapeBtn) return;
   els.ytLandscapeBtn.setAttribute('aria-checked', String(appState.autoLandscapeYoutube !== false));
+}
+
+function updateExtensionsUI() {
+  const ext = (appState && appState.extensions) || {};
+  const agOn = ext.adguardEnabled !== false;
+  const sbOn = ext.sponsorBlockEnabled !== false;
+
+  if (els.adguardToggleBtn) {
+    els.adguardToggleBtn.setAttribute('aria-checked', String(agOn));
+  }
+  if (els.adguardIcon) {
+    els.adguardIcon.classList.toggle('active', agOn);
+  }
+  if (els.adguardMeta) {
+    const blocked = Number(ext.adguardSessionBlocked || 0);
+    els.adguardMeta.textContent = agOn
+      ? (blocked > 0 ? `Забл.: ${blocked.toLocaleString('ru-RU')}` : 'Фильтры активны')
+      : 'Выключен';
+  }
+
+  if (els.sponsorBlockToggleBtn) {
+    els.sponsorBlockToggleBtn.setAttribute('aria-checked', String(sbOn));
+  }
+  if (els.sponsorBlockIcon) {
+    els.sponsorBlockIcon.classList.toggle('active', sbOn);
+  }
+  if (els.sponsorBlockMeta) {
+    els.sponsorBlockMeta.textContent = sbOn ? 'YouTube · активен' : 'Выключен';
+  }
+}
+
+async function toggleAdGuard() {
+  if (!appState) return;
+  const ext = appState.extensions || {};
+  const next = !(ext.adguardEnabled !== false);
+  await window.appApi.setAdGuardEnabled(next);
+  toast(next ? 'AdGuard включён' : 'AdGuard выключен');
+}
+
+async function toggleSponsorBlock() {
+  if (!appState) return;
+  const ext = appState.extensions || {};
+  const next = !(ext.sponsorBlockEnabled !== false);
+  const updated = await window.appApi.setSponsorBlockEnabled(next);
+  if (updated) {
+    appState = updated;
+    updateExtensionsUI();
+  }
+  // Обновляем открытые YouTube-вкладки в пуле, чтобы расширение применилось сразу
+  for (const slot of webviewPool.values()) {
+    if (slot && slot.platform === 'youtube' && slot.wv && slot.ready) {
+      try { slot.wv.reload(); } catch {}
+    }
+  }
+  toast(next ? 'SponsorBlock включён' : 'SponsorBlock выключен');
 }
 
 function updateMuteUI() {

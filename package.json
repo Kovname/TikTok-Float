@@ -23,9 +23,12 @@
       "comments-preload.js",
       "messages-preload.js",
       "youtube-recs-preload.js",
+      "adguard-settings-preload.js",
+      "sb-options-preload.js",
       "dm-engine-preload.js",
       "dm-engine.js",
       "youtube-recs-engine.js",
+      "adguard-engine.js",
       "webview-preload.js",
       "inject.js",
       "inject-instagram.js",
@@ -42,6 +45,11 @@
       "youtube-recs.html",
       "youtube-recs.css",
       "youtube-recs.js",
+      "adguard-settings.html",
+      "adguard-settings.css",
+      "adguard-settings.js",
+      "adguard-filters/**/*",
+      "extensions/sponsorblock/**/*",
       "icon.png",
       "icon.ico",
       "package.json"
@@ -51,7 +59,8 @@
       "icon.ico",
       "icon.png",
       "webview-preload.js",
-      "dm-engine-preload.js"
+      "dm-engine-preload.js",
+      "extensions/sponsorblock/**/*"
     ],
     "win": {
       "icon": "icon.ico",
