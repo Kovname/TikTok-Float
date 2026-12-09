@@ -2908,7 +2908,12 @@ body.landscape-mode .control-dock {
 }
 
 body.landscape-mode .video-hud {
-  bottom: 92px;
+  bottom: 0;
+  padding-bottom: 92px;
+}
+
+body.landscape-mode .bottom-scrim {
+  height: 158px;
 }
 
 body.landscape-mode .hud-desc {

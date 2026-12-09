@@ -17,12 +17,16 @@
     html:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-mini-guide-renderer,
     html:not(.sf-yt-auth-page):not(.sf-yt-menu-open) tp-yt-app-drawer#guide,
     html:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-mealbar-promo-renderer,
+    html:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #secondary,
     html:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #secondary-inner,
+    html:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #related,
+    html:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #panels,
+    html:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-watch-next-secondary-results-renderer,
     html:not(.sf-yt-auth-page):not(.sf-yt-menu-open) .navigation-container.ytd-shorts {
-      opacity: 0 !important;
+      opacity: 0.001 !important;
       pointer-events: none !important;
       position: fixed !important;
-      left: -3400px !important;
+      left: -3800px !important;
       top: 0 !important;
       z-index: -1 !important;
     }
@@ -33,19 +37,22 @@
       padding: 0 !important;
     }
 
-    /* ─── Обычное видео (/watch): чистый полноэкранный плеер без хрома YouTube ─── */
+    /* ─── Обычное видео (/watch): чистый полноэкранный плеер без хрома и рамок YouTube ─── */
     html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open),
-    html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) body {
+    html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) body,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open),
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) body {
       overflow: hidden !important;
-      width: 100vw !important;
-      height: 100vh !important;
+      width: 100% !important;
+      height: 100% !important;
       margin: 0 !important;
       padding: 0 !important;
+      background: #0c0c0e !important;
     }
 
     html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-watch-flexy {
-      --ytd-watch-flexy-max-player-width: 100vw !important;
-      --ytd-watch-flexy-min-player-height: 100vh !important;
+      --ytd-watch-flexy-max-player-width: 100% !important;
+      --ytd-watch-flexy-min-player-height: 100% !important;
       margin: 0 !important;
       padding: 0 !important;
     }
@@ -56,8 +63,8 @@
     html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-watch-flexy #player {
       margin: 0 !important;
       padding: 0 !important;
-      max-width: 100vw !important;
-      width: 100vw !important;
+      max-width: 100% !important;
+      width: 100% !important;
     }
 
     html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #movie_player,
@@ -67,26 +74,28 @@
     html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-watch-flexy #ytd-player {
       position: fixed !important;
       inset: 0 !important;
-      width: 100vw !important;
-      height: 100vh !important;
-      max-width: 100vw !important;
-      max-height: 100vh !important;
-      min-height: 100vh !important;
+      width: 100% !important;
+      height: 100% !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
+      min-height: 100% !important;
       margin: 0 !important;
       padding: 0 !important;
       border-radius: 0 !important;
       background: #0c0c0e !important;
-      z-index: 50 !important;
+      z-index: 900 !important;
       transform: none !important;
       contain: none !important;
+      overflow: hidden !important;
     }
 
     html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #movie_player .html5-video-container {
       position: fixed !important;
       inset: 0 !important;
-      width: 100vw !important;
-      height: 100vh !important;
+      width: 100% !important;
+      height: 100% !important;
       transform: none !important;
+      z-index: 905 !important;
     }
 
     html.sf-yt-watch:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #movie_player video.html5-main-video {
@@ -94,13 +103,14 @@
       inset: 0 !important;
       top: 0 !important;
       left: 0 !important;
-      width: 100vw !important;
-      height: 100vh !important;
+      width: 100% !important;
+      height: 100% !important;
       object-fit: contain !important;
       background: #0c0c0e !important;
       display: block !important;
       visibility: visible !important;
       opacity: 1 !important;
+      z-index: 910 !important;
     }
 
     /* Скрываем стандартные контролы плеера YouTube (управляем через единый iOS HUD) */
@@ -146,49 +156,101 @@
       z-index: 1 !important;
     }
 
-    /* ─── YouTube Shorts (/shorts): чистый вертикальный full-bleed ─── */
+    /* ─── YouTube Shorts (/shorts): чистый вертикальный full-bleed (учитывает DOM YouTube 2026 #shorts-player вне [is-active]) ─── */
     html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-container,
     html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-shorts {
       padding: 0 !important;
       margin: 0 !important;
-      width: 100vw !important;
-      height: 100vh !important;
+      width: 100% !important;
+      height: 100% !important;
       background: #0c0c0e !important;
+      z-index: 1 !important;
     }
 
-    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] {
-      width: 100vw !important;
-      height: 100vh !important;
-      max-width: 100vw !important;
-      max-height: 100vh !important;
-      margin: 0 !important;
-      padding: 0 !important;
+    /* Убираем contain:size layout на #carousel-player-slide (YouTube Shorts 2026), который запирал position:fixed в карточке 341x606! */
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #carousel-player-slide,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) .reel-video-in-sequence-new,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) .ytdShortsCarouselPlayerSlot,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer-cow,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #reel-overlay-container,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #player-container,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) .ytdReelVideoRendererPlayerContainer {
+      contain: none !important;
+      transform: none !important;
+      border-radius: 0 !important;
+      overflow: visible !important;
     }
 
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) body > #player.shorts,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #player-wrap,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #player-api,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player,
     html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] #player-container,
     html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] .player-container,
-    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] #shorts-player {
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] #short-video-container,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] #player,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] #container.ytd-player {
       position: fixed !important;
       inset: 0 !important;
-      width: 100vw !important;
-      height: 100vh !important;
+      top: 0 !important;
+      left: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
+      margin: 0 !important;
+      padding: 0 !important;
       border-radius: 0 !important;
       background: #0c0c0e !important;
+      transform: none !important;
+      overflow: hidden !important;
+      z-index: 900 !important;
     }
 
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player .html5-video-container {
+      position: fixed !important;
+      inset: 0 !important;
+      width: 100% !important;
+      height: 100% !important;
+      transform: none !important;
+      z-index: 905 !important;
+    }
+
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player video.html5-main-video,
     html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] video.html5-main-video {
       position: fixed !important;
       inset: 0 !important;
       top: 0 !important;
       left: 0 !important;
-      width: 100vw !important;
-      height: 100vh !important;
+      width: 100% !important;
+      height: 100% !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
       object-fit: cover !important;
       background: #0c0c0e !important;
+      display: block !important;
+      visibility: visible !important;
+      opacity: 1 !important;
+      z-index: 910 !important;
     }
 
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player video.html5-main-video.sf-yt-wide,
     html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] video.sf-yt-wide {
       object-fit: contain !important;
+    }
+
+    /* Постер первого кадра Shorts никогда не перекрывает живое воспроизведение */
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player .ytp-cued-thumbnail-overlay,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player .ytp-cued-thumbnail-overlay-image,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player .ytp-chrome-top,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player .ytp-chrome-bottom,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player .ytp-gradient-top,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player .ytp-gradient-bottom,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player .ytp-bezel,
+    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) #shorts-player .ytp-spinner {
+      z-index: 1 !important;
+      opacity: 0 !important;
+      pointer-events: none !important;
     }
 
     /* Прячем нативные накладки Shorts 2025/2026 (оставляем их в DOM для кликов лайка/подписки/комментов) */
@@ -227,27 +289,13 @@
     }
 
     html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] {
-      width: 100vw !important;
-      height: 100vh !important;
-      max-width: 100vw !important;
-      max-height: 100vh !important;
+      width: 100% !important;
+      height: 100% !important;
+      max-width: 100% !important;
+      max-height: 100% !important;
       margin: 0 !important;
       padding: 0 !important;
       transform: none !important;
-    }
-
-    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] #short-video-container,
-    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] #player,
-    html.sf-yt-shorts:not(.sf-yt-auth-page):not(.sf-yt-menu-open) ytd-reel-video-renderer[is-active] #container.ytd-player {
-      position: fixed !important;
-      inset: 0 !important;
-      width: 100vw !important;
-      height: 100vh !important;
-      max-width: 100vw !important;
-      max-height: 100vh !important;
-      border-radius: 0 !important;
-      transform: none !important;
-      z-index: 40 !important;
     }
 
     ::-webkit-scrollbar,
@@ -260,7 +308,7 @@
 
   const CONTROLLER = `(() => {
     const KEY = '__SF_PLAYER__';
-    if (window[KEY] && window[KEY].platform === 'youtube' && window[KEY].version === 2) {
+    if (window[KEY] && window[KEY].platform === 'youtube' && window[KEY].version === 3) {
       return window[KEY].status();
     }
 
@@ -277,6 +325,7 @@
       muted: false,
       volume: 1,
       playbackRate: 1,
+      userPaused: false,
       menuOpen: false,
       commentsOpen: false,
       commentsLoading: false,
@@ -330,11 +379,18 @@
     }
 
     function activeShortsRenderer() {
-      return document.querySelector('ytd-reel-video-renderer[is-active]') || document.querySelector('ytd-reel-video-renderer');
+      return (
+        document.querySelector('ytd-reel-video-renderer[is-active]') ||
+        document.querySelector('#carousel-player-slide ytd-reel-video-renderer-cow') ||
+        document.querySelector('ytd-reel-video-renderer-cow') ||
+        document.querySelector('ytd-reel-video-renderer')
+      );
     }
 
     function activeVideo() {
       if (isShortsPage()) {
+        const spVid = document.querySelector('#shorts-player video.html5-main-video, #shorts-player video');
+        if (spVid) return spVid;
         const activeReel = activeShortsRenderer();
         if (activeReel) {
           const v = activeReel.querySelector('video.html5-main-video, video');
@@ -400,15 +456,18 @@
         document.documentElement.classList.toggle('sf-yt-shorts', shorts && !auth && !S.menuOpen);
         document.documentElement.classList.toggle('sf-yt-watch', watch && !auth && !S.menuOpen);
       } catch {}
+      if ((watch || shorts) && video && !S.menuOpen && !auth) {
+        // Принудительно перекрываем инлайн-размеры и сдвиг YouTube (например top: -606px в Shorts)
+        video.style.setProperty('width', '100%', 'important');
+        video.style.setProperty('height', '100%', 'important');
+        video.style.setProperty('left', '0px', 'important');
+        video.style.setProperty('top', '0px', 'important');
+        if (shorts && video.paused && !S.userPaused && video.readyState >= 2) {
+          video.play().catch(() => {});
+        }
+      }
       if (watch) {
         const below = document.querySelector('ytd-watch-flexy #below');
-        // Принудительно снимаем инлайн-размеры видео, если YouTube выставил 0x0 или сдвиг
-        if (video && !S.menuOpen && !auth) {
-          video.style.setProperty('width', '100vw', 'important');
-          video.style.setProperty('height', '100vh', 'important');
-          video.style.setProperty('left', '0px', 'important');
-          video.style.setProperty('top', '0px', 'important');
-        }
         if (below && S.commentsOpen && !below.dataset.sfScrolled) {
           below.dataset.sfScrolled = '1';
           below.scrollTop = 580;
@@ -466,6 +525,25 @@
       return m ? cleanText(m[1]) : '';
     }
 
+    function rememberTotalText(vid, raw) {
+      if (!vid || !raw) return '';
+      const clean = cleanText(raw);
+      if (!clean || !/\\d/.test(clean) || clean === '0') return ytBestTotalTextByVideo.get(vid) || '';
+      const prev = ytBestTotalTextByVideo.get(vid) || '';
+      if (!prev) {
+        ytBestTotalTextByVideo.set(vid, clean);
+        return clean;
+      }
+      const prevNum = parseYtLikeNum(prev);
+      const nextNum = parseYtLikeNum(clean);
+      // Никогда не затираем реальный общий счётчик (напр. "2,9 тыс.") маленьким числом подгруженных ("20")
+      if (nextNum >= prevNum) {
+        ytBestTotalTextByVideo.set(vid, clean);
+        return clean;
+      }
+      return prev;
+    }
+
     function readCommentCount() {
       const vid = currentVideoId();
       if (isShortsPage()) {
@@ -478,17 +556,19 @@
             const label = btn.querySelector('.yt-spec-button-shape-with-label__label, span[role="text"], #text') || btn.closest('button-view-model');
             const t = cleanText(label && label.textContent);
             const m = t.match(/(\\d[\\d\\s,.]*(?:тыс\\.?|тис\\.?|млн\\.?|[kKmM])?)/i);
-            if (m) return cleanText(m[1]);
+            if (m) return rememberTotalText(vid, m[1]);
           }
         }
       }
-      const hdr = document.querySelector('ytd-comments-header-renderer #count .count-text, ytd-comments-header-renderer #count');
+      const hdr = document.querySelector('ytd-comments-header-renderer #count .count-text, ytd-comments-header-renderer #count, ytd-comments-entry-point-header-renderer #comment-count');
       if (hdr) {
         const m = cleanText(hdr.textContent).match(/(\\d[\\d\\s,.]*(?:тыс\\.?|тис\\.?|млн\\.?|[kKmM])?)/i);
-        if (m) return cleanText(m[1]);
+        if (m) return rememberTotalText(vid, m[1]);
       }
+      const bestSaved = vid && ytBestTotalTextByVideo.get(vid);
+      if (bestSaved) return bestSaved;
       const cached = vid && NET.commentsByVideo.get(vid);
-      if (cached && cached.totalText) return cached.totalText;
+      if (cached && cached.totalText) return rememberTotalText(vid, cached.totalText);
       if (cached && cached.items.length > 0) return String(cached.total || cached.items.length);
       return '0';
     }
@@ -694,17 +774,20 @@
       const v = activeVideo();
       if (!v) return null;
       if (v.paused) {
+        S.userPaused = false;
         applyVolume();
         v.play().catch(() => {});
         emitHud(true);
         return true;
       }
+      S.userPaused = true;
       v.pause();
       emitHud(true);
       return false;
     }
 
     function setPaused(paused) {
+      S.userPaused = Boolean(paused);
       const vids = document.querySelectorAll('video');
       if (paused) {
         for (const v of vids) {
@@ -739,16 +822,23 @@
     function go(step) {
       const dir = step < 0 ? -1 : 1;
       if (isShortsPage()) {
+        S.userPaused = false;
         const btn = document.querySelector(
-          dir > 0 ? '#navigation-button-down button, button[aria-label*="Следующее" i], button[aria-label*="Next" i]'
-            : '#navigation-button-up button, button[aria-label*="Предыдущее" i], button[aria-label*="Previous" i]'
+          dir > 0
+            ? '#navigation-button-down button, button[aria-label*="Следующее" i], button[aria-label*="Наступне" i], button[aria-label*="Next" i]'
+            : '#navigation-button-up button, button[aria-label*="Предыдущее" i], button[aria-label*="Попереднє" i], button[aria-label*="Previous" i]'
         );
         if (btn) {
           try { btn.click(); } catch {}
           setTimeout(() => { applyVolume(); emitHud(true); }, 320);
           return 'ok';
         }
-        const scroller = document.querySelector('#shorts-inner-container, ytd-shorts');
+        try {
+          const key = dir > 0 ? 'ArrowDown' : 'ArrowUp';
+          const code = dir > 0 ? 40 : 38;
+          document.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, keyCode: code, which: code, bubbles: true }));
+        } catch {}
+        const scroller = document.querySelector('ytd-shorts-carousel, #shorts-inner-container, ytd-shorts');
         if (scroller) {
           scroller.scrollBy({ top: dir * window.innerHeight, behavior: 'smooth' });
           setTimeout(() => { applyVolume(); emitHud(true); }, 350);
@@ -799,6 +889,7 @@
     /* ─── Комментарии YouTube: прямой Innertube /youtubei/v1/next + DOM ─── */
 
     const ytContinuationByVideo = new Map();
+    const ytBestTotalTextByVideo = new Map();
     const ytRepliesTokenByCid = new Map();
     const ytRepliesByCid = new Map();
     let ytCommentFetchInFlight = '';
@@ -843,41 +934,55 @@
       let totalText = '';
       const stack = [root];
       let steps = 0;
-      while (stack.length && steps < 9000) {
+      while (stack.length && steps < 11000) {
         const cur = stack.pop();
         steps++;
         if (!cur || typeof cur !== 'object') continue;
 
         if (cur.commentsEntryPointHeaderRenderer && cur.commentsEntryPointHeaderRenderer.commentCount) {
-          totalText = cleanText(readRuns(cur.commentsEntryPointHeaderRenderer.commentCount));
+          const c = cleanText(readRuns(cur.commentsEntryPointHeaderRenderer.commentCount));
+          if (c && /\\d/.test(c)) totalText = c;
+        }
+        if (cur.commentsHeaderRenderer) {
+          const rawC = readRuns(cur.commentsHeaderRenderer.countText || cur.commentsHeaderRenderer.commentsCount);
+          const m = cleanText(rawC).match(/(\\d[\\d\\s,.]*(?:тыс\\.?|тис\\.?|млн\\.?|[kKmM])?)/i);
+          if (m) totalText = cleanText(m[1]);
         }
         if (cur.engagementPanelTitleHeaderRenderer && cur.engagementPanelTitleHeaderRenderer.contextualInfo) {
           const ci = cleanText(readRuns(cur.engagementPanelTitleHeaderRenderer.contextualInfo));
           if (ci && /\\d/.test(ci) && !totalText) totalText = ci;
         }
-        if (cur.itemSectionRenderer && cur.itemSectionRenderer.sectionIdentifier === 'comment-item-section') {
+        if (!token && cur.itemSectionRenderer && cur.itemSectionRenderer.sectionIdentifier === 'comment-item-section') {
           const conts = cur.itemSectionRenderer.contents || [];
           for (const c of conts) {
             const t = c && c.continuationItemRenderer && c.continuationItemRenderer.continuationEndpoint &&
               c.continuationItemRenderer.continuationEndpoint.continuationCommand &&
               c.continuationItemRenderer.continuationEndpoint.continuationCommand.token;
-            if (t) return { token: t, totalText };
+            if (t) { token = t; break; }
           }
         }
         if (cur.engagementPanelSectionListRenderer && cur.engagementPanelSectionListRenderer.panelIdentifier === 'engagement-panel-comments-section') {
           const hdr = cur.engagementPanelSectionListRenderer.header && cur.engagementPanelSectionListRenderer.header.engagementPanelTitleHeaderRenderer;
-          if (hdr && hdr.contextualInfo) totalText = cleanText(readRuns(hdr.contextualInfo)) || totalText;
-          const sub = [cur.engagementPanelSectionListRenderer.content];
-          while (sub.length) {
-            const x = sub.pop();
-            if (!x || typeof x !== 'object') continue;
-            if (x.continuationCommand && x.continuationCommand.token) {
-              return { token: x.continuationCommand.token, totalText };
+          if (hdr && hdr.contextualInfo) {
+            const ci = cleanText(readRuns(hdr.contextualInfo));
+            if (ci && /\\d/.test(ci)) totalText = ci;
+          }
+          if (!token) {
+            const sub = [cur.engagementPanelSectionListRenderer.content];
+            while (sub.length) {
+              const x = sub.pop();
+              if (!x || typeof x !== 'object') continue;
+              if (x.continuationCommand && x.continuationCommand.token) {
+                token = x.continuationCommand.token;
+                break;
+              }
+              if (Array.isArray(x)) for (const e of x) sub.push(e);
+              else for (const k of Object.keys(x)) if (x[k] && typeof x[k] === 'object') sub.push(x[k]);
             }
-            if (Array.isArray(x)) for (const e of x) sub.push(e);
-            else for (const k of Object.keys(x)) if (x[k] && typeof x[k] === 'object') sub.push(x[k]);
           }
         }
+
+        if (token && totalText) return { token, totalText };
 
         if (Array.isArray(cur)) {
           for (let i = cur.length - 1; i >= 0; i--) stack.push(cur[i]);
@@ -897,7 +1002,29 @@
       let nextToken = '';
       let totalText = '';
 
-      // Собираем reply tokens из commentThreadRenderer
+      // 1) Токен следующей страницы ВСЕГДА берём только с верхнего уровня continuationItems (НЕ из replies!)
+      const endpoints = Array.isArray(data.onResponseReceivedEndpoints) ? data.onResponseReceivedEndpoints : [];
+      for (const ep of endpoints) {
+        const list =
+          (ep && ep.reloadContinuationItemsCommand && ep.reloadContinuationItemsCommand.continuationItems) ||
+          (ep && ep.appendContinuationItemsAction && ep.appendContinuationItemsAction.continuationItems) ||
+          [];
+        for (const entry of list) {
+          if (entry && entry.commentsHeaderRenderer) {
+            const rawC = readRuns(entry.commentsHeaderRenderer.countText || entry.commentsHeaderRenderer.commentsCount);
+            const m = cleanText(rawC).match(/(\\d[\\d\\s,.]*(?:тыс\\.?|тис\\.?|млн\\.?|[kKmM])?)/i);
+            if (m) totalText = cleanText(m[1]);
+          }
+          if (entry && entry.continuationItemRenderer) {
+            const cEp = entry.continuationItemRenderer.continuationEndpoint ||
+              (entry.continuationItemRenderer.button && entry.continuationItemRenderer.button.buttonRenderer && entry.continuationItemRenderer.button.buttonRenderer.command);
+            const tok = cEp && cEp.continuationCommand && cEp.continuationCommand.token;
+            if (tok) nextToken = String(tok);
+          }
+        }
+      }
+
+      // 2) Собираем reply tokens из commentThreadRenderer и классические commentRenderer
       const replyTokensByCid = new Map();
       const stack = [data];
       let steps = 0;
@@ -906,8 +1033,9 @@
         steps++;
         if (!cur || typeof cur !== 'object') continue;
 
-        if (cur.commentsHeaderRenderer && cur.commentsHeaderRenderer.countText) {
-          const m = cleanText(readRuns(cur.commentsHeaderRenderer.countText)).match(/(\\d[\\d\\s,.]*(?:тыс\\.?|тис\\.?|млн\\.?|[kKmM])?)/i);
+        if (!totalText && cur.commentsHeaderRenderer) {
+          const rawC = readRuns(cur.commentsHeaderRenderer.countText || cur.commentsHeaderRenderer.commentsCount);
+          const m = cleanText(rawC).match(/(\\d[\\d\\s,.]*(?:тыс\\.?|тис\\.?|млн\\.?|[kKmM])?)/i);
           if (m) totalText = cleanText(m[1]);
         }
         if (cur.commentThreadRenderer) {
@@ -923,12 +1051,6 @@
             repCont.continuationItemRenderer.continuationEndpoint.continuationCommand &&
             repCont.continuationItemRenderer.continuationEndpoint.continuationCommand.token;
           if (cid && repTok) replyTokensByCid.set(String(cid), String(repTok));
-        }
-        if (cur.continuationItemRenderer) {
-          const ep = cur.continuationItemRenderer.continuationEndpoint ||
-            (cur.continuationItemRenderer.button && cur.continuationItemRenderer.button.buttonRenderer && cur.continuationItemRenderer.button.buttonRenderer.command);
-          const tok = ep && ep.continuationCommand && ep.continuationCommand.token;
-          if (tok && !nextToken) nextToken = String(tok);
         }
         if (cur.commentRenderer && cur.commentRenderer.commentId) {
           const c = cur.commentRenderer;
@@ -1017,6 +1139,9 @@
         return { items, nextToken, totalText };
       }
 
+      if (vid && totalText) {
+        totalText = rememberTotalText(vid, totalText);
+      }
       if (vid && items.length > 0) {
         const prev = NET.commentsByVideo.get(vid) || { items: [], hasMore: false, total: 0, totalText: '', loaded: false };
         const map = new Map(prev.items.map((x) => [x.cid, x]));
@@ -1024,15 +1149,19 @@
           const old = map.get(c.cid);
           map.set(c.cid, old ? { ...old, ...c } : c);
         }
+        const bestTotal = rememberTotalText(vid, totalText || prev.totalText || '');
         NET.commentsByVideo.set(vid, {
           items: Array.from(map.values()),
           hasMore: Boolean(nextToken),
           total: Math.max(prev.total || 0, map.size),
-          totalText: totalText || prev.totalText || '',
+          totalText: bestTotal,
           loaded: true
         });
       }
-      if (vid && nextToken) ytContinuationByVideo.set(vid, nextToken);
+      if (vid) {
+        if (nextToken) ytContinuationByVideo.set(vid, nextToken);
+        else ytContinuationByVideo.delete(vid);
+      }
       return { items, nextToken, totalText };
     }
 
@@ -1087,8 +1216,11 @@
         if (!comRes || !comRes.ok) return false;
         const comJson = await comRes.json();
         const parsed = parseInnertubeCommentsResponse(comJson, vid, null);
-        if (totalText && NET.commentsByVideo.has(vid) && !NET.commentsByVideo.get(vid).totalText) {
-          NET.commentsByVideo.get(vid).totalText = totalText;
+        if (totalText) {
+          const best = rememberTotalText(vid, totalText);
+          if (NET.commentsByVideo.has(vid)) {
+            NET.commentsByVideo.get(vid).totalText = best;
+          }
         }
         S.commentsLoading = false;
         emitComments(true);
@@ -1484,7 +1616,7 @@
 
     window[KEY] = {
       platform: 'youtube',
-      version: 2,
+      version: 3,
       configure,
       status: collectHud,
       togglePlay,

@@ -58,6 +58,7 @@ let lastVideoId = '';
 let lastAuthorKey = '';
 let lastDescKey = '';
 let lastListSignature = '';
+let bestTotalTextForVideo = '';
 let renderedMap = new Map();
 let fingerprintToKey = new Map();
 let optimisticLikes = new Map();
@@ -120,7 +121,7 @@ function bindHeaderControls() {
   els.openLoginBtn.addEventListener('click', () => {
     window.commentsApi.sendAction({ type: 'openLogin' });
     const plat = (currentData && currentData.platform) || 'tiktok';
-    toast(plat === 'tiktok' ? 'Отсканируй QR-код в основном окне' : 'Выполни вход в основном окне');
+    toast(plat === 'tiktok' ? 'Отсканируй QR-код в основном окне' : 'Открываю окно входа...');
   });
   els.loadMoreBtn.addEventListener('click', () => triggerLoadMore(true));
 
@@ -315,6 +316,7 @@ function updateDockUI(docked) {
 
 function resetCommentsListState() {
   lastListSignature = '';
+  bestTotalTextForVideo = '';
   consecutiveEmptyLoads = 0;
   countBeforeLoadMore = 0;
   isLoadingMore = false;
@@ -432,7 +434,22 @@ function handleIncomingData(payload) {
     resetCommentsListState();
   }
 
-  const totalText = payload.totalText || String(Math.max(renderedMap.size, (payload.comments || []).length));
+  const parseApproxCount = (s) => {
+    const m = String(s || '').toLowerCase().replace(/\s+/g, '').match(/([\d.,]+)(тыс|тис|k|млн|m)?/);
+    if (!m) return 0;
+    const n = parseFloat(m[1].replace(',', '.'));
+    if (!Number.isFinite(n)) return 0;
+    if (m[2] === 'тыс' || m[2] === 'тис' || m[2] === 'k') return n * 1000;
+    if (m[2] === 'млн' || m[2] === 'm') return n * 1000000;
+    return n;
+  };
+  const incomingTotal = String(payload.totalText || '').trim();
+  if (incomingTotal && incomingTotal !== '0') {
+    if (!bestTotalTextForVideo || parseApproxCount(incomingTotal) >= parseApproxCount(bestTotalTextForVideo)) {
+      bestTotalTextForVideo = incomingTotal;
+    }
+  }
+  const totalText = bestTotalTextForVideo || incomingTotal || String(Math.max(renderedMap.size, (payload.comments || []).length));
   if (els.totalBadge.textContent !== totalText) {
     els.totalBadge.textContent = totalText;
   }

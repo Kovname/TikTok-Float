@@ -57,7 +57,7 @@
       object-fit: cover !important;
       border-radius: 0 !important;
       background: #0c0c0e !important;
-      z-index: 40 !important;
+      z-index: 2147483000 !important;
     }
 
     html.sf-ig-reels-mode:not(.sf-ig-login-page):not(.sf-ig-modal-open) video[data-sf-ig-active="1"].sf-ig-wide {
@@ -84,7 +84,7 @@
 
   const CONTROLLER = `(() => {
     const KEY = '__SF_PLAYER__';
-    if (window[KEY] && window[KEY].platform === 'instagram' && window[KEY].version === 4) {
+    if (window[KEY] && window[KEY].platform === 'instagram' && window[KEY].version === 5) {
       return window[KEY].status();
     }
 
@@ -105,6 +105,8 @@
       muted: false,
       volume: 1,
       playbackRate: 1,
+      userPaused: false,
+      lastActiveVideo: null,
       menuOpen: false,
       commentsOpen: false,
       commentsLoading: false,
@@ -218,9 +220,21 @@
       return false;
     }
 
+    function layoutRect(v) {
+      if (!v) return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
+      // Активное <video> закреплено через position:fixed, поэтому для скролла и выбора ролика
+      // всегда измеряем его родительский контейнер в нормальном потоке документа!
+      const p = v.parentElement;
+      if (p) {
+        const pr = p.getBoundingClientRect();
+        if (pr.width > 60 && pr.height > 60) return pr;
+      }
+      return v.getBoundingClientRect();
+    }
+
     function allVideos() {
       return Array.from(document.querySelectorAll('video')).filter((v) => {
-        const r = v.getBoundingClientRect();
+        const r = layoutRect(v);
         return r.width > 90 && r.height > 90;
       });
     }
@@ -231,15 +245,16 @@
       const vh = window.innerHeight || 720;
       const vw = window.innerWidth || 400;
       let best = null;
-      let bestScore = -1;
+      let bestScore = -999;
       for (const v of vids) {
-        const r = v.getBoundingClientRect();
+        const r = layoutRect(v);
         const visH = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0));
         const visW = Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0));
-        const area = visH * visW;
+        const visRatio = (visH * visW) / Math.max(1, r.width * r.height);
         const centerDist = Math.abs((r.top + r.bottom) / 2 - vh / 2);
-        const playingBonus = !v.paused && v.readyState >= 2 ? 1.5 : 1;
-        const score = (area / Math.max(1, vh * vw) - centerDist / (vh * 3)) * playingBonus;
+        const onScreen = visH > Math.min(120, r.height * 0.35);
+        const playingBonus = onScreen && !v.paused && v.readyState >= 2 ? 0.35 : 0;
+        const score = visRatio - centerDist / Math.max(1, vh * 1.4) + playingBonus;
         if (score > bestScore) {
           bestScore = score;
           best = v;
@@ -321,14 +336,26 @@
         document.documentElement.classList.toggle('sf-ig-reels-mode', isReels && !S.menuOpen && !isLogin);
       } catch {}
 
+      const switched = Boolean(video && video !== S.lastActiveVideo);
+      if (switched) {
+        S.lastActiveVideo = video;
+        S.userPaused = false;
+      }
+
       for (const v of document.querySelectorAll('video')) {
         if (v === video) {
           v.setAttribute('data-sf-ig-active', '1');
           if (v.videoWidth && v.videoHeight) {
             v.classList.toggle('sf-ig-wide', v.videoWidth / v.videoHeight > 1.15);
           }
-        } else if (v.hasAttribute('data-sf-ig-active')) {
-          v.removeAttribute('data-sf-ig-active');
+          if (switched && !S.userPaused) {
+            try { v.play().catch(() => {}); } catch {}
+          }
+        } else {
+          if (v.hasAttribute('data-sf-ig-active')) v.removeAttribute('data-sf-ig-active');
+          if (switched && !v.paused) {
+            try { v.pause(); } catch {}
+          }
         }
       }
 
@@ -521,17 +548,20 @@
       const v = activeVideo();
       if (!v) return null;
       if (v.paused) {
+        S.userPaused = false;
         applyVolume();
         v.play().catch(() => {});
         emitHud(true);
         return true;
       }
+      S.userPaused = true;
       v.pause();
       emitHud(true);
       return false;
     }
 
     function setPaused(paused) {
+      S.userPaused = Boolean(paused);
       const vids = document.querySelectorAll('video');
       if (paused) {
         for (const v of vids) {
@@ -557,13 +587,27 @@
     }
 
     function findScrollHost(el) {
-      let cur = el;
+      let cur = (el && el.parentElement) || el;
       while (cur && cur !== document.body && cur !== document.documentElement) {
         const cs = getComputedStyle(cur);
-        if (/(auto|scroll)/.test(cs.overflowY) && cur.scrollHeight > cur.clientHeight + 80) {
+        if (/(auto|scroll)/.test(cs.overflowY) && cur.scrollHeight > cur.clientHeight + 40) {
           return cur;
         }
         cur = cur.parentElement;
+      }
+      // Фолбэк: ищем контейнер Reels со scroll-snap-type: y
+      const divs = document.querySelectorAll('main div, section div');
+      for (const d of divs) {
+        const cs = getComputedStyle(d);
+        if (/(auto|scroll)/.test(cs.overflowY) && d.scrollHeight > d.clientHeight + 80) {
+          if (cs.scrollSnapType && cs.scrollSnapType.includes('y')) return d;
+        }
+      }
+      for (const d of divs) {
+        const cs = getComputedStyle(d);
+        if (/(auto|scroll)/.test(cs.overflowY) && d.scrollHeight > d.clientHeight + 120) {
+          return d;
+        }
       }
       return document.scrollingElement || document.documentElement;
     }
@@ -580,28 +624,45 @@
 
     function go(step) {
       const dir = step < 0 ? -1 : 1;
+      S.userPaused = false;
       const v = activeVideo();
-      const vids = allVideos().sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+      const vids = allVideos().sort((a, b) => layoutRect(a).top - layoutRect(b).top);
       const idx = vids.indexOf(v);
-      if (idx >= 0 && vids[idx + dir]) {
-        try {
-          vids[idx + dir].scrollIntoView({ behavior: 'smooth', block: 'center' });
-          setTimeout(() => { applyVolume(); emitHud(true); }, 360);
-          return 'ok';
-        } catch {}
-      }
       const host = findScrollHost(v);
-      const delta = Math.round((host && host.clientHeight ? host.clientHeight : window.innerHeight) * 0.96) * dir;
+      const isCustomHost = Boolean(host && host !== document.documentElement && host !== document.body);
+
+      if (idx >= 0 && vids[idx + dir]) {
+        const target = vids[idx + dir];
+        const tr = layoutRect(target);
+        const delta = Math.round((tr.top + tr.height / 2) - (window.innerHeight / 2));
+        try {
+          if (isCustomHost && Math.abs(delta) > 20) {
+            host.scrollBy({ top: delta, behavior: 'smooth' });
+          } else {
+            (target.parentElement || target).scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        } catch {
+          if (isCustomHost) host.scrollTop += delta;
+          else window.scrollBy(0, delta);
+        }
+        setTimeout(() => { updateLayoutClasses(activeVideo()); applyVolume(); emitHud(true); }, 240);
+        setTimeout(() => { updateLayoutClasses(activeVideo()); applyVolume(); emitHud(true); }, 560);
+        return 'ok';
+      }
+
+      const delta = Math.round((host && host.clientHeight ? host.clientHeight : window.innerHeight) * 0.88) * dir;
       try {
-        if (host && host !== document.documentElement && host !== document.body) {
+        if (isCustomHost) {
           host.scrollBy({ top: delta, behavior: 'smooth' });
         } else {
           window.scrollBy({ top: delta, behavior: 'smooth' });
         }
       } catch {
-        window.scrollBy(0, delta);
+        if (isCustomHost) host.scrollTop += delta;
+        else window.scrollBy(0, delta);
       }
-      setTimeout(() => { applyVolume(); emitHud(true); }, 360);
+      setTimeout(() => { updateLayoutClasses(activeVideo()); applyVolume(); emitHud(true); }, 260);
+      setTimeout(() => { updateLayoutClasses(activeVideo()); applyVolume(); emitHud(true); }, 580);
       return 'ok';
     }
 
@@ -1026,6 +1087,20 @@
       window.addEventListener(t, onMedia, true)
     );
 
+    let scrollSyncTimer = null;
+    window.addEventListener(
+      'scroll',
+      () => {
+        clearTimeout(scrollSyncTimer);
+        scrollSyncTimer = setTimeout(() => {
+          updateLayoutClasses(activeVideo());
+          applyVolume();
+          emitHud(true);
+        }, 120);
+      },
+      true
+    );
+
     setInterval(() => {
       applyVolume();
       applyPlaybackRate();
@@ -1036,7 +1111,7 @@
 
     window[KEY] = {
       platform: 'instagram',
-      version: 4,
+      version: 5,
       configure,
       status: collectHud,
       togglePlay,
